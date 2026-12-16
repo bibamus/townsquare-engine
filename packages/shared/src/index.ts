@@ -1,3 +1,6 @@
+export * from './protocol.js';
+export * from './rooms.js';
+
 export const APP_NAME = 'Townsquare Engine';
 
 export interface HealthResponse {

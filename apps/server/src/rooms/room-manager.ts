@@ -1,0 +1,209 @@
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
+import {
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
+  type ParticipantRole,
+  type RoomState,
+  type RoomSummary,
+  type SessionInfo,
+} from '@townsquare/shared';
+import { AppError } from '../errors.js';
+
+interface PlayerRecord {
+  id: string;
+  name: string;
+  role: ParticipantRole;
+  sessionToken: string;
+  /** Number of open sockets (a player may have several tabs). */
+  connections: number;
+}
+
+interface RoomRecord {
+  code: string;
+  storytellerId: string;
+  createdAt: number;
+  /** Insertion order is join order. */
+  players: Map<string, PlayerRecord>;
+}
+
+export interface SessionRef {
+  roomCode: string;
+  playerId: string;
+}
+
+export interface LeaveResult {
+  roomClosed: boolean;
+  /** Players whose sessions ended (excluding the leaving player). */
+  affectedPlayerIds: string[];
+}
+
+export interface RoomManagerOptions {
+  /** Maximum number of players per room, excluding the storyteller. */
+  maxPlayers: number;
+}
+
+/** In-memory store of rooms, players and session tokens. */
+export class RoomManager {
+  private readonly rooms = new Map<string, RoomRecord>();
+  private readonly sessions = new Map<string, SessionRef>();
+
+  constructor(private readonly options: RoomManagerOptions) {}
+
+  get roomCount(): number {
+    return this.rooms.size;
+  }
+
+  createRoom(storytellerName: string): SessionInfo {
+    const code = this.generateRoomCode();
+    const storyteller = this.createPlayer(storytellerName, 'storyteller');
+    this.rooms.set(code, {
+      code,
+      storytellerId: storyteller.id,
+      createdAt: Date.now(),
+      players: new Map([[storyteller.id, storyteller]]),
+    });
+    return this.registerSession(code, storyteller);
+  }
+
+  joinRoom(roomCode: string, name: string): SessionInfo {
+    const room = this.requireRoom(roomCode);
+    if (this.countPlayers(room) >= this.options.maxPlayers) {
+      throw new AppError('ROOM_FULL', 'This room is full');
+    }
+    const normalized = normalizeName(name);
+    for (const player of room.players.values()) {
+      if (normalizeName(player.name) === normalized) {
+        throw new AppError('NAME_TAKEN', 'This name is already taken in this room');
+      }
+    }
+    const player = this.createPlayer(name, 'player');
+    room.players.set(player.id, player);
+    return this.registerSession(room.code, player);
+  }
+
+  getSummary(roomCode: string): RoomSummary {
+    const room = this.requireRoom(roomCode);
+    return {
+      code: room.code,
+      playerCount: this.countPlayers(room),
+      maxPlayers: this.options.maxPlayers,
+    };
+  }
+
+  getState(roomCode: string): RoomState {
+    const room = this.requireRoom(roomCode);
+    return {
+      code: room.code,
+      storytellerId: room.storytellerId,
+      maxPlayers: this.options.maxPlayers,
+      participants: [...room.players.values()].map((p) => ({
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        connected: p.connections > 0,
+      })),
+    };
+  }
+
+  resolveSession(sessionToken: string): SessionRef | undefined {
+    return this.sessions.get(sessionToken);
+  }
+
+  connect(roomCode: string, playerId: string): void {
+    this.requirePlayer(roomCode, playerId).connections += 1;
+  }
+
+  /** Returns false if the player no longer exists (e.g. was kicked). */
+  disconnect(roomCode: string, playerId: string): boolean {
+    const player = this.rooms.get(roomCode)?.players.get(playerId);
+    if (!player) return false;
+    player.connections = Math.max(0, player.connections - 1);
+    return true;
+  }
+
+  leave(roomCode: string, playerId: string): LeaveResult {
+    const room = this.requireRoom(roomCode);
+    this.requirePlayer(roomCode, playerId);
+    if (room.storytellerId === playerId) {
+      const affectedPlayerIds = [...room.players.keys()].filter((id) => id !== playerId);
+      this.closeRoom(roomCode);
+      return { roomClosed: true, affectedPlayerIds };
+    }
+    this.removePlayer(room, playerId);
+    return { roomClosed: false, affectedPlayerIds: [] };
+  }
+
+  kick(roomCode: string, actorId: string, targetId: string): void {
+    const room = this.requireRoom(roomCode);
+    if (room.storytellerId !== actorId) {
+      throw new AppError('FORBIDDEN', 'Only the storyteller can remove players');
+    }
+    if (targetId === actorId) {
+      throw new AppError('FORBIDDEN', 'The storyteller cannot remove themselves');
+    }
+    this.requirePlayer(roomCode, targetId);
+    this.removePlayer(room, targetId);
+  }
+
+  closeRoom(roomCode: string): void {
+    const room = this.rooms.get(roomCode);
+    if (!room) return;
+    for (const player of room.players.values()) {
+      this.sessions.delete(player.sessionToken);
+    }
+    this.rooms.delete(roomCode);
+  }
+
+  private removePlayer(room: RoomRecord, playerId: string): void {
+    const player = room.players.get(playerId);
+    if (!player) return;
+    this.sessions.delete(player.sessionToken);
+    room.players.delete(playerId);
+  }
+
+  private registerSession(roomCode: string, player: PlayerRecord): SessionInfo {
+    this.sessions.set(player.sessionToken, { roomCode, playerId: player.id });
+    return { roomCode, playerId: player.id, sessionToken: player.sessionToken };
+  }
+
+  private createPlayer(name: string, role: ParticipantRole): PlayerRecord {
+    return {
+      id: randomUUID(),
+      name,
+      role,
+      sessionToken: randomBytes(32).toString('base64url'),
+      connections: 0,
+    };
+  }
+
+  private countPlayers(room: RoomRecord): number {
+    return room.players.size - 1;
+  }
+
+  private requireRoom(roomCode: string): RoomRecord {
+    const room = this.rooms.get(roomCode);
+    if (!room) throw new AppError('ROOM_NOT_FOUND', 'Room not found');
+    return room;
+  }
+
+  private requirePlayer(roomCode: string, playerId: string): PlayerRecord {
+    const player = this.requireRoom(roomCode).players.get(playerId);
+    if (!player) throw new AppError('PLAYER_NOT_FOUND', 'Player not found');
+    return player;
+  }
+
+  private generateRoomCode(): string {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      let code = '';
+      for (let i = 0; i < ROOM_CODE_LENGTH; i++) {
+        code += ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)];
+      }
+      if (!this.rooms.has(code)) return code;
+    }
+    throw new AppError('INTERNAL_ERROR', 'Could not allocate a room code');
+  }
+}
+
+function normalizeName(name: string): string {
+  return name.trim().toLocaleLowerCase();
+}

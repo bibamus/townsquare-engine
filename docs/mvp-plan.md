@@ -378,11 +378,13 @@ interface VoiceState {
 - [x] Dockerfile + `docker-compose.yml` (skeleton)
 
 ### Milestone 1 — Rooms & real-time connection (≈2–3 days)
-- [ ] REST: `POST /rooms` (create, returns code + storyteller token), `POST /rooms/:code/join`
-- [ ] WebSocket connection authenticated with session token
-- [ ] Room manager (in-memory), player presence, reconnect handling
-- [ ] Shared Zod message schemas (`client→server`, `server→client`)
-- [ ] Web: landing page (create/join), lobby with player list
+- [x] REST: `POST /api/rooms` (create, returns code + storyteller token), `GET /api/rooms/:code`,
+      `POST /api/rooms/:code/join`
+- [x] WebSocket (Socket.IO) connection authenticated with session token
+- [x] Room manager (in-memory), player presence, reconnect handling, leave / kick
+      (storyteller leaving closes the room)
+- [x] Shared Zod schemas & typed Socket.IO events (`packages/shared`)
+- [x] Web: landing page (create/join), join-by-link, lobby with player list
 
 ### Milestone 2 — Scripts, role libraries & setup (≈5–6 days)
 - [ ] Vendor official `script-schema.json` (pinned) + `pnpm schema:update` script

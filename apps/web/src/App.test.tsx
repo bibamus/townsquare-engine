@@ -1,6 +1,82 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RoomState, SessionInfo } from '@townsquare/shared';
 import { App } from './App.js';
+
+const { sockets, FakeSocket } = vi.hoisted(() => {
+  type Handler = (...args: unknown[]) => void;
+  class FakeSocket {
+    connected = true;
+    handlers = new Map<string, Handler[]>();
+    emitted: { event: string; args: unknown[] }[] = [];
+    constructor(readonly options: unknown) {}
+    on(event: string, handler: Handler) {
+      this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+      return this;
+    }
+    removeAllListeners() {
+      this.handlers.clear();
+      return this;
+    }
+    disconnect() {
+      this.connected = false;
+      return this;
+    }
+    emit(event: string, ...args: unknown[]) {
+      this.emitted.push({ event, args });
+      const ack = args.at(-1);
+      if (typeof ack === 'function') ack({ ok: true });
+      return this;
+    }
+    /** Simulates an event sent by the server. */
+    receive(event: string, ...args: unknown[]) {
+      for (const handler of this.handlers.get(event) ?? []) handler(...args);
+    }
+  }
+  return { sockets: [] as FakeSocket[], FakeSocket };
+});
+
+vi.mock('socket.io-client', () => ({
+  io: (options: unknown) => {
+    const socket = new FakeSocket(options);
+    sockets.push(socket);
+    return socket;
+  },
+}));
+
+const session: SessionInfo = { roomCode: 'ABC234', playerId: 'p1', sessionToken: 'tok' };
+const roomState: RoomState = {
+  code: 'ABC234',
+  storytellerId: 'st',
+  maxPlayers: 20,
+  participants: [
+    { id: 'st', name: 'Story', role: 'storyteller', connected: true },
+    { id: 'p1', name: 'Alice', role: 'player', connected: true },
+  ],
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function mockFetch(routes: Record<string, () => Response>) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const key = `${init?.method ?? 'GET'} ${String(input)}`;
+    const route = routes[key];
+    if (route) return route();
+    if (key === 'GET /api/health') return json({ status: 'ok', name: 'x', version: '9.9.9' });
+    return json({ error: { code: 'NOT_FOUND', message: 'Not Found' } }, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+const latestSocket = () => sockets.at(-1)!;
+
+beforeEach(() => {
+  localStorage.clear();
+  sockets.length = 0;
+  window.history.replaceState(null, '', '/');
+});
 
 afterEach(() => {
   cleanup();
@@ -9,14 +85,7 @@ afterEach(() => {
 
 describe('App', () => {
   it('shows the server version when the health check succeeds', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ status: 'ok', name: 'x', version: '9.9.9' })),
-        ),
-    );
+    mockFetch({});
     render(<App />);
     expect(await screen.findByText('Server online (v9.9.9)')).toBeTruthy();
   });
@@ -25,5 +94,105 @@ describe('App', () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     render(<App />);
     expect(await screen.findByText('Server unreachable')).toBeTruthy();
+  });
+
+  it('creates a room and connects as storyteller', async () => {
+    mockFetch({ 'POST /api/rooms': () => json({ ...session, playerId: 'st' }, 201) });
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Story' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+
+    await screen.findByText('Connecting…');
+    expect(window.location.pathname).toBe('/room/ABC234');
+    expect(latestSocket().options).toEqual({ auth: { sessionToken: 'tok' } });
+
+    act(() => latestSocket().receive('room:state', roomState));
+    expect(screen.getByTestId('room-code').textContent).toBe('ABC234');
+    expect(screen.getByRole('button', { name: 'Close room' })).toBeTruthy();
+  });
+
+  it('validates the name before creating a room', async () => {
+    const fetchMock = mockFetch({});
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Create room' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Name is required');
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/rooms', expect.anything());
+  });
+
+  it('navigates to a room from the join form', async () => {
+    mockFetch({
+      'GET /api/rooms/ABC234': () => json({ code: 'ABC234', playerCount: 1, maxPlayers: 20 }),
+    });
+    render(<App />);
+    fireEvent.change(screen.getByLabelText('Room code'), { target: { value: 'abc234' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join room' }));
+    expect(await screen.findByText('Join room ABC234')).toBeTruthy();
+    expect(window.location.pathname).toBe('/room/ABC234');
+  });
+
+  it('joins via link, then handles being kicked', async () => {
+    window.history.replaceState(null, '', '/room/abc234');
+    mockFetch({
+      'GET /api/rooms/ABC234': () => json({ code: 'ABC234', playerCount: 0, maxPlayers: 20 }),
+      'POST /api/rooms/ABC234/join': () => json(session, 201),
+    });
+    render(<App />);
+    expect(await screen.findByText('0 / 20 players')).toBeTruthy();
+    expect(window.location.pathname).toBe('/room/ABC234');
+
+    fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Alice' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Join' }));
+    await screen.findByText('Connecting…');
+    expect(JSON.parse(localStorage.getItem('tse:session:ABC234')!)).toEqual(session);
+
+    act(() => latestSocket().receive('room:state', roomState));
+    expect(screen.getByText('(you)')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
+
+    act(() => latestSocket().receive('session:ended', { reason: 'kicked' }));
+    expect(screen.getByText(/removed from the room/)).toBeTruthy();
+    expect(localStorage.getItem('tse:session:ABC234')).toBeNull();
+  });
+
+  it('reconnects with a stored session', () => {
+    localStorage.setItem('tse:session:ABC234', JSON.stringify(session));
+    window.history.replaceState(null, '', '/room/ABC234');
+    mockFetch({});
+    render(<App />);
+    expect(latestSocket().options).toEqual({ auth: { sessionToken: 'tok' } });
+    act(() => latestSocket().receive('room:state', roomState));
+    expect(screen.getByText('(you)')).toBeTruthy();
+  });
+
+  it('drops an invalid stored session', () => {
+    localStorage.setItem('tse:session:ABC234', JSON.stringify(session));
+    window.history.replaceState(null, '', '/room/ABC234');
+    mockFetch({});
+    render(<App />);
+    act(() => latestSocket().receive('connect_error', new Error('INVALID_SESSION')));
+    expect(screen.getByText(/session is no longer valid/)).toBeTruthy();
+    expect(localStorage.getItem('tse:session:ABC234')).toBeNull();
+  });
+
+  it('shows an error for unknown rooms', async () => {
+    window.history.replaceState(null, '', '/room/ZZZZZZ');
+    mockFetch({
+      'GET /api/rooms/ZZZZZZ': () =>
+        json({ error: { code: 'ROOM_NOT_FOUND', message: 'Room not found' } }, 404),
+    });
+    render(<App />);
+    expect(await screen.findByText('Room ZZZZZZ does not exist.')).toBeTruthy();
+  });
+
+  it('leaves the room', async () => {
+    localStorage.setItem('tse:session:ABC234', JSON.stringify(session));
+    window.history.replaceState(null, '', '/room/ABC234');
+    mockFetch({});
+    render(<App />);
+    act(() => latestSocket().receive('room:state', roomState));
+    fireEvent.click(screen.getByRole('button', { name: 'Leave room' }));
+    expect(latestSocket().emitted.map((e) => e.event)).toEqual(['room:leave']);
+    act(() => latestSocket().receive('session:ended', { reason: 'left' }));
+    expect(await screen.findByText('You left the room.')).toBeTruthy();
   });
 });
