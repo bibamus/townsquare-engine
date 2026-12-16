@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedRole, RoomState } from '@townsquare/shared';
 import type { GrimoireActions } from '../lib/useRoomConnection.js';
-import { gameView } from '../test/fixtures.js';
+import { gameView, voiceView } from '../test/fixtures.js';
 import { RichText } from './RichText.js';
 import { SeatEditor } from './SeatEditor.js';
 import { Token } from './Token.js';
@@ -58,6 +58,7 @@ function makeState(
       ...overrides,
     },
     game: gameView(game),
+    voice: voiceView(),
   };
 }
 
@@ -99,6 +100,24 @@ describe('TownSquare', () => {
     render(<TownSquare state={makeState()} selfId="b" />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
     expect(screen.getByRole('group', { name: 'Bob, dead, ghost vote' })).toBeTruthy();
+  });
+
+  it('shows who is speaking, muted or talking privately', () => {
+    const state = {
+      ...makeState(),
+      voice: voiceView(['st'], {
+        channels: [
+          { id: 'square', kind: 'square', memberIds: ['st', 'b'] },
+          { id: 'storyteller', kind: 'storyteller', memberIds: ['a'] },
+        ],
+        mutedIds: ['b'],
+      }),
+    } satisfies RoomState;
+    render(<TownSquare state={state} selfId="b" speakingIds={['a']} />);
+    expect(
+      screen.getByRole('group', { name: 'Alice, ALPHA, speaking, talking privately' }),
+    ).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Bob, dead, ghost vote, muted' })).toBeTruthy();
   });
 });
 

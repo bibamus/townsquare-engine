@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AckResponse, NominationView, ResolvedRole, RoomState } from '@townsquare/shared';
 import type { GameActions } from '../lib/useRoomConnection.js';
-import { gameView } from '../test/fixtures.js';
+import { gameView, voiceView } from '../test/fixtures.js';
 import { DayPanel } from './DayPanel.js';
 import { GamePanel, NightOrderPanel } from './GamePanel.js';
 import { InfoComposer, InfoInbox } from './InfoPanel.js';
@@ -80,6 +80,7 @@ function makeState(game: Partial<RoomState['game']> = {}): RoomState {
       distribution: null,
     },
     game: gameView(game),
+    voice: voiceView(),
   };
 }
 

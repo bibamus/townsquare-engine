@@ -31,6 +31,8 @@ export interface GameFlowOptions {
   setup: GameSetup;
   /** Called after state changes that were not triggered by a client (the clock hand). */
   onChange?: () => void;
+  /** Called after the phase changed (start, advance, end, reset). */
+  onPhaseChange?: (phase: GamePhase) => void;
   scheduler?: Scheduler;
   now?: () => number;
 }
@@ -99,6 +101,7 @@ export class GameFlow {
     this.nightNumber = 1;
     this.dayNumber = 0;
     this.clearDay();
+    this.options.onPhaseChange?.(this.phase);
   }
 
   /** Night → day → next night. */
@@ -113,6 +116,7 @@ export class GameFlow {
       throw new AppError('INVALID_PHASE', 'The game is not running');
     }
     this.clearDay();
+    this.options.onPhaseChange?.(this.phase);
   }
 
   end(winner: Alignment | null): void {
@@ -122,6 +126,7 @@ export class GameFlow {
     this.stopTimer();
     this.phase = 'ended';
     this.winner = winner;
+    this.options.onPhaseChange?.(this.phase);
   }
 
   /** Back to setup; the grimoire is cleared but script, seats and characters are kept. */
@@ -134,6 +139,7 @@ export class GameFlow {
     this.winner = undefined;
     this.info = [];
     this.setup.resetForNewGame();
+    this.options.onPhaseChange?.(this.phase);
   }
 
   dispose(): void {

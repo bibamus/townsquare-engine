@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { GameView } from './game.js';
 import type { ReminderToken } from './grimoire.js';
+import type { VoiceView } from './voice.js';
 import type {
   Alignment,
   LibraryJinx,
@@ -70,6 +71,7 @@ export interface RoomState {
   participants: Participant[];
   setup: SetupView;
   game: GameView;
+  voice: VoiceView;
 }
 
 /** Public part of a loaded script (the character sheet is visible to everyone). */
@@ -169,6 +171,7 @@ export type ErrorCode =
   | 'SETUP_FAILED'
   | 'INVALID_PHASE'
   | 'NOT_ALLOWED'
+  | 'VOICE_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
 export interface ErrorBody {

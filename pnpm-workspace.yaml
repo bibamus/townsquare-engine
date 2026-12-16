@@ -3,3 +3,5 @@ packages:
   - 'packages/*'
 allowBuilds:
   esbuild: true
+  # Downloads (or builds) the native mediasoup-worker binary.
+  mediasoup: true

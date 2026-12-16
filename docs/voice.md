@@ -1,0 +1,76 @@
+# Voice chat
+
+Voice runs inside the Townsquare server: a [mediasoup](https://mediasoup.org) SFU (ISC
+license) forwards Opus audio between browsers. Who hears whom is decided on the server from
+the voice channels in the game state, so a player can never receive audio they are not
+allowed to hear.
+
+## Channels
+
+| Channel         | Who is in it                                    | Notes                                     |
+| --------------- | ----------------------------------------------- | ----------------------------------------- |
+| Town square     | Everyone by default                             | Silent between players at night           |
+| Storyteller     | Players the storyteller talks to privately      | Opened by "Talk" / closed by "Release"    |
+| Whisper (`w-…`) | Players who accepted a whisper invite (max. 8)  | Disabled at night or by the storyteller   |
+
+- The storyteller hears and can be heard in their own channel (the square by default) and
+  sees speaking indicators for everyone.
+- Players see speaking indicators only for people they can hear.
+- Whisper membership is public (everyone sees who walked away to talk), content is not.
+- The storyteller can mute players, move them between channels, send everyone back to the
+  square and allow or forbid whispers.
+
+## Client controls
+
+- **Join voice** asks for microphone access. Without a microphone you can still listen.
+- **Push to talk** (default): hold `V` (ignored while typing) or the "Hold to talk" button.
+  **Open mic** transmits continuously. The choice and per-player volumes are remembered.
+- **Mute** / **Deafen**, microphone and speaker selection (where the browser supports it).
+- After a reload or reconnect the client rejoins voice automatically. Opening voice in a
+  second tab moves it there.
+
+## Configuration
+
+| Variable                | Default   | Description                                                      |
+| ----------------------- | --------- | ---------------------------------------------------------------- |
+| `VOICE_ENABLED`         | `true`    | `false` disables voice (channels still exist, no audio)          |
+| `RTC_ANNOUNCED_ADDRESS` | –         | Public IP or hostname clients use to reach the media port        |
+| `RTC_PORT`              | `40000`   | Single port for all media, **UDP and TCP**                       |
+| `RTC_LISTEN_IP`         | `0.0.0.0` | Local bind address                                               |
+| `TURN_URLS`             | –         | Comma-separated `stun:` / `turn:` / `turns:` URLs sent to clients |
+| `TURN_SECRET`           | –         | coturn `static-auth-secret`; enables time-limited credentials    |
+| `TURN_TTL`              | `43200`   | TURN credential lifetime in seconds (max. 7 days)                |
+
+Without `RTC_ANNOUNCED_ADDRESS` the server announces `127.0.0.1`, which only works when
+the browser runs on the same machine (local development). If the media server can't start,
+the app keeps running without voice and logs a warning.
+
+## Self-hosting
+
+1. Open `RTC_PORT` (UDP and TCP) in the firewall; `docker-compose.yml` publishes it.
+2. Set `RTC_ANNOUNCED_ADDRESS` in `.env` to the server's public IP (or a DNS name).
+3. Browsers only allow microphone access on `https://` (or `localhost`), so put the app
+   behind a TLS reverse proxy for anything but local testing.
+
+Most players connect directly to the media port. For players behind strict NATs or
+firewalls that block UDP, run the bundled coturn relay:
+
+```sh
+# .env
+TURN_SECRET=a-long-random-string
+TURN_URLS=turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp
+# Only if the host itself is behind NAT:
+# TURN_EXTRA_ARGS=--external-ip=203.0.113.10
+
+docker compose --profile turn up -d
+```
+
+coturn uses host networking and needs `3478` (UDP + TCP) and the relay range
+`49160-49200/udp` open. The app derives per-player credentials from `TURN_SECRET` (coturn
+REST API scheme), so no static TURN passwords reach the browser.
+
+## Development
+
+`pnpm install` downloads a prebuilt mediasoup worker (glibc on Linux, plus macOS and
+Windows). Voice works out of the box on `http://localhost:5173`. Integration tests in
+`apps/server/test/integration/voice.test.ts` run against a real worker.

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AckResponse, ChatMessage, RoomState } from '@townsquare/shared';
-import { gameView } from '../test/fixtures.js';
+import { gameView, voiceView } from '../test/fixtures.js';
 import { ChatPanel, groupConversations } from './ChatPanel.js';
 
 afterEach(cleanup);
@@ -18,6 +18,7 @@ const state: RoomState = {
   ],
   setup: { script: null, seats: [], tokens: [], distribution: null },
   game: gameView({ phase: 'day', dayNumber: 2, nightNumber: 2 }),
+  voice: voiceView(),
 };
 
 let nextId = 0;

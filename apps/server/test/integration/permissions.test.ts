@@ -58,6 +58,17 @@ describe('permissions', () => {
     });
   });
 
+  it('reports voice chat as unavailable when the server runs without it', async () => {
+    const table = await Table.create(ctx.server, NAMES);
+    const alice = table.player('Alice');
+    expect(alice.state.voice).toMatchObject({ available: false, joinedIds: [] });
+    expect(await alice.fails('voice:join')).toBe('VOICE_UNAVAILABLE');
+    expect(await alice.fails('voice:setPaused', { paused: true })).toBe('VOICE_UNAVAILABLE');
+    // Channel bookkeeping still works (e.g. for a voice call outside the app).
+    await table.st.ok('voice:talk', { playerIds: [alice.playerId] });
+    await alice.waitFor((s) => s.voice.channels.some((c) => c.kind === 'storyteller'));
+  });
+
   it('rejects malformed payloads', async () => {
     const { table } = await dayOne();
     const { st } = table;

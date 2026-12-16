@@ -3,6 +3,7 @@ import { CHAT_TEXT_MAX_LENGTH, type ChatMessage } from './chat.js';
 import { INFO_TEXT_MAX_LENGTH, VOTE_SECONDS_MAX, VOTE_SECONDS_MIN } from './game.js';
 import { REMINDER_TEXT_MAX_LENGTH } from './grimoire.js';
 import type { ErrorBody, RoomState } from './rooms.js';
+import type { VoiceConsumerInfo, VoiceEndReason, VoiceJoinResponse } from './voice.js';
 
 export const kickPayloadSchema = z.object({ playerId: z.string().min(1) });
 export type KickPayload = z.infer<typeof kickPayloadSchema>;
@@ -91,6 +92,42 @@ export const sendChatPayloadSchema = z.object({
 });
 export type SendChatPayload = z.infer<typeof sendChatPayloadSchema>;
 
+// Voice. mediasoup parameters are validated by mediasoup itself.
+const mediaParamsSchema = z.record(z.string(), z.unknown());
+export const voiceReadyPayloadSchema = z.object({ rtpCapabilities: mediaParamsSchema });
+export const voiceConnectTransportPayloadSchema = z.object({
+  transportId: idSchema,
+  dtlsParameters: mediaParamsSchema,
+});
+export const voiceProducePayloadSchema = z.object({
+  rtpParameters: mediaParamsSchema,
+  paused: z.boolean().optional(),
+});
+export const voiceSetPausedPayloadSchema = z.object({ paused: z.boolean() });
+export const voiceTransportPayloadSchema = z.object({ transportId: idSchema });
+export const voiceInvitePayloadSchema = z.object({
+  playerIds: z.array(idSchema).min(1).max(20),
+});
+export const voiceRespondInvitePayloadSchema = z.object({
+  inviteId: idSchema,
+  accept: z.boolean(),
+});
+export const voiceInviteIdPayloadSchema = z.object({ inviteId: idSchema });
+export const voiceTalkPayloadSchema = z.object({ playerIds: z.array(idSchema).max(50) });
+export const voiceMovePayloadSchema = z.object({ playerId: idSchema, channelId: idSchema });
+export const voiceSetMutedPayloadSchema = z.object({ playerId: idSchema, muted: z.boolean() });
+export const voiceMuteAllPayloadSchema = z.object({ muted: z.boolean() });
+export const voiceSetWhispersAllowedPayloadSchema = z.object({ allowed: z.boolean() });
+
+export type VoiceReadyPayload = z.infer<typeof voiceReadyPayloadSchema>;
+export type VoiceConnectTransportPayload = z.infer<typeof voiceConnectTransportPayloadSchema>;
+export type VoiceProducePayload = z.infer<typeof voiceProducePayloadSchema>;
+export type VoiceInvitePayload = z.infer<typeof voiceInvitePayloadSchema>;
+export type VoiceRespondInvitePayload = z.infer<typeof voiceRespondInvitePayloadSchema>;
+export type VoiceTalkPayload = z.infer<typeof voiceTalkPayloadSchema>;
+export type VoiceMovePayload = z.infer<typeof voiceMovePayloadSchema>;
+export type VoiceSetMutedPayload = z.infer<typeof voiceSetMutedPayloadSchema>;
+
 export type SetGhostVotePayload = z.infer<typeof setGhostVotePayloadSchema>;
 export type EndGamePayload = z.infer<typeof endGamePayloadSchema>;
 export type SendInfoPayload = z.infer<typeof sendInfoPayloadSchema>;
@@ -135,6 +172,15 @@ export interface ServerToClientEvents {
   'chat:history': (messages: ChatMessage[]) => void;
   /** A new public message, or a whisper the participant may see. */
   'chat:message': (message: ChatMessage) => void;
+
+  /** Audio of a speaker the participant may now hear. */
+  'voice:consumer': (consumer: VoiceConsumerInfo) => void;
+  /** The participant may no longer hear this speaker (or the speaker left). */
+  'voice:consumerClosed': (payload: { consumerId: string }) => void;
+  /** Audible participants who are currently speaking (the own ID included). */
+  'voice:speaking': (payload: { playerIds: string[] }) => void;
+  /** The voice session of this socket ended; join again if wanted. */
+  'voice:ended': (payload: { reason: VoiceEndReason }) => void;
 }
 
 export interface ClientToServerEvents {
@@ -203,4 +249,38 @@ export interface ClientToServerEvents {
   // Chat — everyone.
   /** Post to the town chat, or whisper to one participant (the storyteller can read it). */
   'chat:send': (payload: SendChatPayload, ack: Ack) => void;
+
+  // Voice media — everyone. Join, then `ready` with the device capabilities to receive audio.
+  'voice:join': (ack: Ack<VoiceJoinResponse>) => void;
+  'voice:ready': (payload: VoiceReadyPayload, ack: Ack) => void;
+  'voice:connectTransport': (payload: VoiceConnectTransportPayload, ack: Ack) => void;
+  /** Send the own microphone (one audio producer per participant). */
+  'voice:produce': (payload: VoiceProducePayload, ack: Ack<{ id: string }>) => void;
+  /** Push-to-talk / self mute. */
+  'voice:setPaused': (payload: { paused: boolean }, ack: Ack) => void;
+  'voice:restartIce': (
+    payload: { transportId: string },
+    ack: Ack<{ iceParameters: unknown }>,
+  ) => void;
+  'voice:leave': (ack: Ack) => void;
+
+  // Voice channels — players.
+  /** Invite players to a private whisper (into the own whisper, if in one). */
+  'voice:invite': (payload: VoiceInvitePayload, ack: Ack) => void;
+  'voice:respondInvite': (payload: VoiceRespondInvitePayload, ack: Ack) => void;
+  'voice:cancelInvite': (payload: { inviteId: string }, ack: Ack) => void;
+  /** Leave a whisper / the storyteller channel. */
+  'voice:returnToSquare': (ack: Ack) => void;
+
+  // Voice channels — storyteller only.
+  /** Talk privately to these players (replaces the group; `[]` returns to the square). */
+  'voice:talk': (payload: VoiceTalkPayload, ack: Ack) => void;
+  /** Move a player to the square, the storyteller channel or an existing whisper. */
+  'voice:move': (payload: VoiceMovePayload, ack: Ack) => void;
+  'voice:setMuted': (payload: VoiceSetMutedPayload, ack: Ack) => void;
+  /** Mute / unmute every player. */
+  'voice:muteAll': (payload: { muted: boolean }, ack: Ack) => void;
+  /** Close every whisper and the storyteller channel. */
+  'voice:returnAll': (ack: Ack) => void;
+  'voice:setWhispersAllowed': (payload: { allowed: boolean }, ack: Ack) => void;
 }

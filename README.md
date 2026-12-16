@@ -56,6 +56,10 @@ docker compose up -d --build
 The app is then available on <http://localhost:3000>. Health check: `GET /api/health`.
 Put role library files into `./data/roles/` (mounted read-only at `/data/roles`).
 
+Voice chat needs the media port `40000` (UDP and TCP) reachable and `RTC_ANNOUNCED_ADDRESS`
+set to the server's public address; an optional coturn relay is included
+(`docker compose --profile turn up -d`). See [docs/voice.md](docs/voice.md).
+
 ## License
 
 [MIT](LICENSE). Only MIT-compatible dependencies are allowed (checked in CI).

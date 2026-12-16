@@ -31,27 +31,24 @@ import {
   type ServerToClientEvents,
   type SessionEndReason,
 } from '@townsquare/shared';
-import type { z } from 'zod';
 import { AppError } from '../errors.js';
 import type { Actor, GameFlow } from '../game/game-flow.js';
 import type { GameSetup } from '../game/game-setup.js';
 import type { RoomManager, SessionRef } from '../rooms/room-manager.js';
+import { parsePayload, playerChannel, roomChannel } from './util.js';
+import {
+  bindVoiceEvents,
+  leaveVoiceOnDisconnect,
+  registerVoiceHandlers,
+  type VoiceServices,
+} from './voice-handlers.js';
 
 type SocketData = SessionRef;
 export type GameServer = Server<ClientToServerEvents, ServerToClientEvents, never, SocketData>;
-type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, never, SocketData>;
-
-const roomChannel = (code: string) => `room:${code}`;
-const playerChannel = (playerId: string) => `player:${playerId}`;
+export type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, never, SocketData>;
 
 /** Scripts and role libraries can be large; Socket.IO's default is 1 MB. */
 export const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
-
-function parsePayload<T extends z.ZodType>(schema: T, payload: unknown): z.infer<T> {
-  const parsed = schema.safeParse(payload);
-  if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Invalid payload');
-  return parsed.data;
-}
 
 export interface Logger {
   error(obj: unknown, msg?: string): void;
@@ -61,6 +58,7 @@ export function attachSocketServer(
   httpServer: HttpServer,
   rooms: RoomManager,
   log?: Logger,
+  voice?: VoiceServices,
 ): GameServer {
   const io: GameServer = new Server(httpServer, {
     serveClient: false,
@@ -108,8 +106,11 @@ export function attachSocketServer(
     for (const playerId of rooms.getPlayerIds(roomCode)) {
       io.to(playerChannel(playerId)).emit('room:state', rooms.getState(roomCode, playerId));
     }
+    // Channel or membership changes may change who hears whom.
+    void voice?.media.sync(roomCode).catch((err: unknown) => log?.error(err, 'Voice sync failed'));
   };
   rooms.onRoomChange(broadcastState);
+  if (voice) bindVoiceEvents(io, rooms, voice.media, broadcastState);
 
   const endSessions = (playerIds: string[], reason: SessionEndReason) => {
     for (const playerId of playerIds) {
@@ -141,6 +142,7 @@ export function attachSocketServer(
           endSessions([playerId], 'left');
           if (result.roomClosed) {
             endSessions(result.affectedPlayerIds, 'room_closed');
+            void voice?.media.closeRoom(roomCode);
           } else {
             broadcastState(roomCode);
           }
@@ -330,8 +332,21 @@ export function attachSocketServer(
       });
     });
 
+    registerVoiceHandlers({
+      io,
+      socket,
+      rooms,
+      voice,
+      log,
+      roomCode,
+      playerId,
+      handle,
+      broadcastState,
+    });
+
     socket.on('disconnect', () => {
       if (rooms.disconnect(roomCode, playerId)) broadcastState(roomCode);
+      leaveVoiceOnDisconnect(rooms, voice, roomCode, playerId, socket.id, broadcastState, log);
     });
   });
 

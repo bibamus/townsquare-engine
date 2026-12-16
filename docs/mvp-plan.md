@@ -53,7 +53,7 @@ To stay safe as an open-source project:
   bundled; operators can mount their own role library (see section 5) and must follow
   TPI's [Community Created Content Policy](https://bloodontheclocktower.com/pages/community-created-content-policy).
 - License: **MIT**. All dependencies must be MIT-compatible (permissive licenses such as
-  MIT, BSD, ISC, Apache-2.0 — e.g. LiveKit is Apache-2.0). No copyleft code (GPL/AGPL)
+  MIT, BSD, ISC, Apache-2.0 — e.g. mediasoup is ISC, coturn is BSD-3-Clause). No copyleft code (GPL/AGPL)
   may be copied into the repo; check with a license checker in CI.
 - Prior art for reference only (it is GPL-3.0, so **do not copy its code** into the MIT
   codebase):
@@ -90,7 +90,8 @@ To stay safe as an open-source project:
 
 ### Non-functional
 - Real-time latency < 200 ms for state updates.
-- Self-hosting: single `docker compose` file (app + LiveKit + TURN), no external SaaS
+- Self-hosting: single `docker compose` file (app with embedded mediasoup SFU + coturn),
+  no external SaaS
   required.
 - Voice: < 300 ms mouth-to-ear latency, works behind NAT/corporate firewalls (TURN over
   TLS/443), up to ~20 participants per room.
@@ -202,26 +203,32 @@ are shown to the storyteller as informational badges (handled manually):
 ```
 ┌──────────────────────┐        WebSocket (JSON msgs)       ┌─────────────────────────┐
 │  Web client (SPA)    │  <──────────────────────────────>  │  Game server            │
-│  React + TS          │        REST (create/join room,     │  Node.js + TS           │
-│  - Town square       │              voice tokens)          │  - Room manager         │
+│  React + TS          │        REST (create/join room)     │  Node.js + TS           │
+│  - Town square       │                                     │  - Room manager         │
 │  - Grimoire (ST)     │                                     │  - Game state machine   │
 │  - Voting UI         │                                     │  - Visibility filter    │
-│  - Chat + Voice UI   │                                     │  - Voice channel mgr    │
-└──────────┬───────────┘                                     └──────┬───────────┬──────┘
-           │ WebRTC audio                    LiveKit server API     │           │
-           ▼                                 (mute / move / kick)   │           ▼
-┌──────────────────────────────────────┐ <──────────────────────────┘   SQLite / Postgres
-│  LiveKit SFU (self-hosted)           │
-│  + built-in TURN (or coturn)         │
-│  one LiveKit room per voice channel  │
+│  - Chat + Voice UI   │      voice signaling via Socket.IO  │  - Voice channel mgr    │
+└──────────┬───────────┘                                     │  - mediasoup SFU        │
+           │                                                 │    (in-process workers) │
+           ├──── WebRTC audio (direct UDP/TCP) ────────────> └──────┬──────────────────┘
+           │                                                        │
+           │ relay fallback (TURN)                                  │
+           ▼                                                        ▼
+┌──────────────────────────────────────┐                    SQLite / Postgres
+│  coturn (TURN, UDP + TLS/443)        │
 └──────────────────────────────────────┘
 ```
 
-**Voice design:** the game server is the authority over who may hear/speak where. It
-issues short-lived LiveKit access tokens per channel (town square, whisper `w-<id>`,
-storyteller `st-<seatId>`) and uses the LiveKit server API to update participant
-permissions (mute, move, kick) when the phase changes or the storyteller acts. Clients
-never choose a channel without a server-issued token.
+**Voice design:** the game server is the authority over who may hear/speak where. The
+**mediasoup** SFU runs inside the game server process (one mediasoup `Router` per
+game room). Each client has one send and one receive WebRTC transport; signaling
+(transport/produce/consume) reuses the authenticated Socket.IO connection. Voice
+channels (town square, whisper `w-<id>`, storyteller `st-<seatId>`) are a server-side
+mapping: the server only creates `Consumer`s for producers in the same channel, and
+pauses/closes producers and consumers when the phase changes or the storyteller mutes
+or moves someone. Clients cannot pick a channel or receive audio the server did not
+route to them. coturn provides TURN for clients behind restrictive NAT/firewalls,
+using short-lived credentials issued by the server (TURN REST API / shared secret).
 
 | Layer | Choice | Reason |
 |---|---|---|
@@ -233,9 +240,9 @@ never choose a channel without a server-issued token.
 | Server | Node.js + **Fastify** | Lightweight HTTP + WS |
 | Validation | **Zod** schemas in `packages/shared` (messages) + **Ajv** (scripts, role libraries); Ajv test against the fetched official `script-schema.json` | Exact compatibility with botc.app's schema |
 | Persistence | **SQLite** (via Drizzle), Postgres optional | Zero-config self hosting |
-| Voice | **LiveKit** (self-hostable SFU, Apache-2.0) + `livekit-client` / `@livekit/components-react` + `livekit-server-sdk` | Open source, scales better than mesh WebRTC for 15–20 people, built-in TURN, server-side permission control |
+| Voice | **mediasoup** v3 (SFU library, ISC) embedded in the server + `mediasoup-client` (ISC); **coturn** (BSD-3-Clause) for TURN | No separate media server; per-consumer routing gives exact server-side control of who hears whom; scales better than mesh WebRTC for 15–20 people |
 | Testing | Vitest (unit), Playwright (multi-client E2E) | |
-| Deployment | Dockerfile + `docker-compose.yml` (app, LiveKit, optional Caddy for TLS), server also serves built SPA | One-command deploy |
+| Deployment | Dockerfile + `docker-compose.yml` (app incl. mediasoup, coturn, optional Caddy for TLS), server also serves built SPA | One-command deploy |
 
 ### Key design principles
 - **Server-authoritative**: clients send *intents* (`nominate`, `raiseHand`,
@@ -356,7 +363,7 @@ interface VoiceState {
 - Built-in voice chat (audio): town square, private whisper rooms, storyteller 1:1,
   night muting, push-to-talk, speaking indicators
 - Game end + role reveal
-- Docker-based self-hosting (incl. LiveKit + TURN)
+- Docker-based self-hosting (incl. mediasoup voice + coturn TURN)
 
 **Out (post-MVP)**
 - Video, screen sharing, noise suppression tuning, recording
@@ -437,31 +444,45 @@ interface VoiceState {
 - [x] Private text whispers between participants; the storyteller sees who talks to whom
       and can read every whisper
 
-### Milestone 6 — Voice chat (≈5–7 days)
-- [ ] Add LiveKit server to `docker-compose.yml` (dev config, API key/secret via env)
-- [ ] Server: `POST /rooms/:code/voice-token` issuing LiveKit tokens per channel,
-      only for channels the player is allowed in
-- [ ] Voice channel manager in game state (square, whisper, storyteller channels)
-- [ ] Client: connect/disconnect on channel switch, mic permission flow, device picker
-- [ ] Town square audio + speaking indicator on seat tokens
-- [ ] Whisper rooms: request → accept → move to private channel → return to square
-- [ ] Storyteller controls: talk 1:1 to a player, move/mute players, "everyone back to
-      square", disable whispers
-- [ ] Phase integration: auto-mute square at night, unmute at dawn
-- [ ] Push-to-talk (configurable key) and open-mic, per-user volume, self mute/deafen
-- [ ] Reconnect handling (rejoin the correct channel after refresh)
-- [ ] Spike first (day 1): validate LiveKit room-per-channel vs. single room with
-      track subscription permissions; pick the simpler one
-
+### Milestone 6 � Voice chat (�5�7 days)
+- [x] Add `mediasoup` to the server (one worker, one `Router` per room, Opus-only
+      codecs); a single `WebRtcServer` port (`RTC_PORT`, UDP + TCP) with
+      `RTC_ANNOUNCED_ADDRESS`, published in `docker-compose.yml`
+- [x] Add coturn to `docker-compose.yml` (profile `turn`, shared secret via env); server
+      issues short-lived TURN credentials with the voice join response
+- [x] Voice signaling over Socket.IO (`voice:join` ? transports, `voice:ready`,
+      `connectTransport`, `produce`, `setPaused`, `restartIce`, `leave`; consumers pushed
+      via `voice:consumer` / `voice:consumerClosed`), only for authenticated room members
+- [x] Voice channel manager in game state (square, whisper, storyteller channels);
+      server creates consumers only between participants in the same channel
+- [x] Client (`mediasoup-client`): one send + one receive transport per session;
+      channel switches only change consumers (no reconnect), mic permission flow with
+      listen-only fallback, device picker
+- [x] Town square audio + speaking indicator on seat tokens (server-side
+      `AudioLevelObserver`, filtered per listener)
+- [x] Whisper rooms: invite ? accept ? move to private channel ? return to square
+- [x] Storyteller controls: talk 1:1 (or to a group), move/mute players, "everyone back
+      to square", disable whispers
+- [x] Phase integration: auto-mute square at night (no consumers between players in the
+      square), unmute at dawn
+- [x] Push-to-talk (`V` key or hold button) and open-mic, per-user volume, self
+      mute/deafen
+- [x] Reconnect handling (rejoin voice after refresh / reconnect; channel membership lives
+      on the server; ICE restart on transport failure; a second tab takes over voice)
+- [x] Spike: mediasoup prebuilt worker on a glibc base image (`bookworm-slim`), integration
+      tests with a real mediasoup worker validate the consumer-per-channel routing model
 ### Milestone 7 — Persistence, hardening & self-hosting (≈3 days)
 - [ ] Persist game state/events to SQLite; restore on restart
-- [ ] Room cleanup (TTL for inactive rooms, close LiveKit rooms), rate limiting, input validation
+- [ ] Room cleanup (TTL for inactive rooms, close mediasoup routers/transports), rate
+      limiting, input validation
 - [ ] Server serves the built SPA; env-based config (`PORT`, `DATABASE_URL`, `PUBLIC_URL`,
-      `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `ROLE_LIBRARY_DIR`,
+      `RTC_ANNOUNCED_ADDRESS`, `RTC_PORT`, `TURN_URLS`, `TURN_SECRET`,
+      `ROLE_LIBRARY_DIR`,
       `ROLE_LIBRARY_URLS`)
 - [ ] Compose mounts `./config/roles` → `/data/roles`; `docs/role-libraries.md`
       explains the format and how to provide official character data
-- [ ] Production compose: TLS (Caddy), LiveKit with TURN/TLS on 443, required UDP ports
+- [ ] Production compose: TLS (Caddy), coturn with TURN/TLS on 443 (`turns:`), required
+      UDP ports for mediasoup and coturn
 - [ ] `docker compose up` works end-to-end; write `docs/self-hosting.md`
       (domain, ports, firewall, TURN notes)
 
@@ -477,7 +498,8 @@ interface VoiceState {
       (good and evil wins, reconnects, permissions), checking every player view for leaks
 - [ ] Playwright E2E: 1 storyteller + 5 players complete a game (fake media devices
       via `--use-fake-device-for-media-stream`)
-- [ ] Voice load test: ~20 participants in one game (LiveKit CLI `load-test`)
+- [ ] Voice load test: ~20 participants in one game (headless Chromium clients with
+      fake audio via Playwright; measure server CPU and latency)
 - [ ] Playtest with real people, collect feedback
 
 **Total estimate: ~5–6 weeks for one developer.**
@@ -501,7 +523,7 @@ interface VoiceState {
 | IP / trademark issues with BotC content | Generic engine, no official assets or role data bundled, operator-supplied role libraries |
 | Official schema evolves (new teams, specials) | Compatibility test against the official schema at a pinned commit (bump to update); unknown fields preserved; unknown specials shown as badges instead of failing |
 | ID-only scripts unusable without a role library | Clear warnings + placeholders; docs on providing a library; per-room library upload |
-| Voice chat complexity (WebRTC, NAT traversal) | Use LiveKit SFU with built-in TURN instead of custom WebRTC; spike at start of Milestone 6 |
+| Voice chat complexity (WebRTC, NAT traversal) | Use the mediasoup SFU library (handles WebRTC/ICE/DTLS) + coturn instead of hand-rolled WebRTC; spike at start of Milestone 6. Fallback: Galene (MIT) as a standalone SFU |
 | Self-hosters can't open UDP ports / no TLS domain | Document TURN over TLS/443 fallback; provide compose profile with Caddy auto-TLS |
 | Voice info leaks (hearing private conversations) | Server-issued per-channel tokens only; server revokes/moves participants on channel change; tests for permission rules |
 | Server resources for voice | Audio-only SFU is light (~20 users fine on 2 vCPU); document requirements |

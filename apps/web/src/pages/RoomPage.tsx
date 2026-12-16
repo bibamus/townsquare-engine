@@ -17,6 +17,7 @@ import { SeatEditor } from '../components/SeatEditor.js';
 import { SetupPanel, type SetupResult } from '../components/SetupPanel.js';
 import { TownSquare } from '../components/TownSquare.js';
 import { Button, Card, ErrorMessage, TextField } from '../components/ui.js';
+import { VoicePanel } from '../components/VoicePanel.js';
 import { ApiError, api } from '../lib/api.js';
 import { navigate, roomPath } from '../lib/router.js';
 import {
@@ -31,6 +32,7 @@ import {
   type EndReason,
   type RoomConnection,
 } from '../lib/useRoomConnection.js';
+import { useVoice, type VoiceController } from '../lib/voice/useVoice.js';
 
 const END_MESSAGES: Record<EndReason, string> = {
   left: 'You left the room.',
@@ -96,6 +98,12 @@ function ConnectedRoom({
 }) {
   const connection = useRoomConnection(session, onEnded);
   const [actionError, setActionError] = useState<string>();
+  const voice = useVoice(
+    session.roomCode,
+    connection.status,
+    connection.signal,
+    connection.state?.voice.available ?? false,
+  );
 
   const run = useCallback(
     async (action: () => Promise<{ ok: boolean; error?: { message: string } }>) => {
@@ -127,10 +135,21 @@ function ConnectedRoom({
         />
       </div>
       <ErrorMessage>{actionError}</ErrorMessage>
+      {state.setup.seats.length === 0 && (
+        <div className="mx-auto w-full max-w-3xl">
+          <VoicePanel
+            state={state}
+            selfId={session.playerId}
+            controller={voice}
+            actions={connection.voice}
+          />
+        </div>
+      )}
       <RoomSetup
         state={state}
         selfId={session.playerId}
         connection={connection}
+        voice={voice}
         onResult={(res) => setActionError(res.ok ? undefined : res.error.message)}
       />
     </div>
@@ -141,11 +160,13 @@ function RoomSetup({
   state,
   selfId,
   connection,
+  voice,
   onResult,
 }: {
   state: RoomState;
   selfId: string;
   connection: RoomConnection;
+  voice: VoiceController;
   onResult: (res: SetupResult) => void;
 }) {
   const { setup } = state;
@@ -163,6 +184,7 @@ function RoomSetup({
             state={state}
             selfId={selfId}
             selectedSeatId={selected}
+            speakingIds={voice.state.speaking}
             onSelectSeat={
               isStoryteller
                 ? (id) => setSelectedSeatId((current) => (current === id ? undefined : id))
@@ -182,6 +204,12 @@ function RoomSetup({
             )}
             {isStoryteller && <NightOrderPanel state={state} />}
             <DayPanel state={state} selfId={selfId} actions={connection.game} onResult={onResult} />
+            <VoicePanel
+              state={state}
+              selfId={selfId}
+              controller={voice}
+              actions={connection.voice}
+            />
             <ChatPanel
               state={state}
               selfId={selfId}

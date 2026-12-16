@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedRole, RoleCatalogResponse, RoomState } from '@townsquare/shared';
 import type { SetupActions } from '../lib/useRoomConnection.js';
-import { gameView } from '../test/fixtures.js';
+import { gameView, voiceView } from '../test/fixtures.js';
 import { MyCharacter, ScriptSheet } from './ScriptSheet.js';
 import { SetupPanel } from './SetupPanel.js';
 
@@ -63,6 +63,7 @@ const state: RoomState = {
     },
   },
   game: gameView(),
+  voice: voiceView(),
 };
 
 const catalog: RoleCatalogResponse = {

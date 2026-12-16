@@ -51,6 +51,12 @@ export function playerViewViolations(state: RoomState, playerId: string): string
     }
   }
 
+  for (const invite of state.voice.invites) {
+    if (invite.fromId !== playerId && invite.toId !== playerId) {
+      fail(`voice invite ${invite.id} between other players leaked`);
+    }
+  }
+
   if (ended && state.setup.seats.some((s) => s.roleId === undefined)) {
     fail('the grimoire was not revealed at the end of the game');
   }

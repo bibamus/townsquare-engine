@@ -17,6 +17,8 @@ export interface StartServerOptions {
    * 5 ms per seat, so votes stay asynchronous but finish quickly.
    */
   timeScale?: number;
+  /** Start the mediasoup voice server (on random local ports). */
+  voice?: boolean;
 }
 
 /** Starts the real HTTP + Socket.IO server on an ephemeral port. */
@@ -27,7 +29,19 @@ export async function startServer(options: StartServerOptions = {}): Promise<Tes
     clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
   };
   const app = await buildApp(
-    { version: 'test', webDistDir: undefined, maxPlayers: options.maxPlayers ?? 20 },
+    {
+      version: 'test',
+      webDistDir: undefined,
+      maxPlayers: options.maxPlayers ?? 20,
+      voice: options.voice
+        ? {
+            listenIp: '127.0.0.1',
+            announcedAddress: undefined,
+            port: 0,
+            turn: { urls: ['turn:127.0.0.1:3478'], secret: 'test-secret', ttlSeconds: 600 },
+          }
+        : undefined,
+    },
     { scheduler },
   );
   await app.listen({ host: '127.0.0.1', port: 0 });

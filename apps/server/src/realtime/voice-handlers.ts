@@ -1,0 +1,291 @@
+import {
+  voiceConnectTransportPayloadSchema,
+  voiceInviteIdPayloadSchema,
+  voiceInvitePayloadSchema,
+  voiceMovePayloadSchema,
+  voiceMuteAllPayloadSchema,
+  voiceProducePayloadSchema,
+  voiceReadyPayloadSchema,
+  voiceRespondInvitePayloadSchema,
+  voiceSetMutedPayloadSchema,
+  voiceSetPausedPayloadSchema,
+  voiceSetWhispersAllowedPayloadSchema,
+  voiceTalkPayloadSchema,
+  voiceTransportPayloadSchema,
+  type Ack,
+  type AckResponse,
+  type ErrorBody,
+} from '@townsquare/shared';
+import { AppError } from '../errors.js';
+import type { RoomManager } from '../rooms/room-manager.js';
+import { iceServersFor, type TurnConfig } from '../voice/turn.js';
+import type { VoiceChannels } from '../voice/voice-channels.js';
+import type { VoiceMedia } from '../voice/voice-media.js';
+import type { GameServer, GameSocket, Logger } from './socket-server.js';
+import { parsePayload, playerChannel } from './util.js';
+
+export interface VoiceServices {
+  media: VoiceMedia;
+  turn: TurnConfig;
+}
+
+interface VoiceHandlerContext {
+  io: GameServer;
+  socket: GameSocket;
+  rooms: RoomManager;
+  voice: VoiceServices | undefined;
+  log: Logger | undefined;
+  roomCode: string;
+  playerId: string;
+  handle: (ack: Ack | undefined, action: () => void) => void;
+  broadcastState: (roomCode: string) => void;
+}
+
+/** Room-wide events of the media server, filtered per participant. */
+export function bindVoiceEvents(
+  io: GameServer,
+  rooms: RoomManager,
+  media: VoiceMedia,
+  broadcastState: (roomCode: string) => void,
+): void {
+  const lastSpeaking = new Map<string, string>();
+  media.events = {
+    consumer: (socketId, consumer) => io.to(socketId).emit('voice:consumer', consumer),
+    consumerClosed: (socketId, consumerId) =>
+      io.to(socketId).emit('voice:consumerClosed', { consumerId }),
+    ended: (socketId, reason) => io.to(socketId).emit('voice:ended', { reason }),
+    speaking: (roomCode, speakerIds) => {
+      const voice = rooms.findVoice(roomCode);
+      if (!voice) return;
+      const storytellerId = voice.rules().storytellerId;
+      for (const listenerId of rooms.getPlayerIds(roomCode)) {
+        const visible = speakerIds.filter(
+          (id) =>
+            id === listenerId || listenerId === storytellerId || voice.canHear(listenerId, id),
+        );
+        const key = `${roomCode}:${listenerId}`;
+        if ((lastSpeaking.get(key) ?? '') === visible.join()) continue;
+        if (visible.length === 0) lastSpeaking.delete(key);
+        else lastSpeaking.set(key, visible.join());
+        io.to(playerChannel(listenerId)).emit('voice:speaking', { playerIds: visible });
+      }
+    },
+    unavailable: () => {
+      for (const code of rooms.roomCodes()) broadcastState(code);
+    },
+  };
+}
+
+export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
+  const { io, socket, rooms, roomCode, playerId, handle, broadcastState } = ctx;
+
+  const requireMedia = (): VoiceServices => {
+    if (!ctx.voice?.media.available) {
+      throw new AppError('VOICE_UNAVAILABLE', 'Voice chat is not available on this server');
+    }
+    return ctx.voice;
+  };
+
+  const respondAsync = <T>(ack: Ack<T> | undefined, action: () => Promise<T | void>): void => {
+    let promise: Promise<T | void>;
+    try {
+      promise = action();
+    } catch (err) {
+      promise = Promise.reject(err as Error);
+    }
+    promise.then(
+      (data) => {
+        const response = (data === undefined ? { ok: true } : { ok: true, data }) as AckResponse<T>;
+        if (typeof ack === 'function') ack(response);
+      },
+      (err: unknown) => {
+        if (typeof ack === 'function') ack({ ok: false, error: errorBody(err, ctx.log) });
+      },
+    );
+  };
+
+  /** Media actions on the caller's own voice session. */
+  const mediaAction = <T>(
+    ack: Ack<T> | undefined,
+    action: (media: VoiceMedia) => Promise<T | void>,
+  ): void => {
+    respondAsync(ack, async () => {
+      const { media } = requireMedia();
+      rooms.voiceAs(roomCode, playerId);
+      return action(media);
+    });
+  };
+
+  socket.on('voice:join', (ack) => {
+    respondAsync(ack, async () => {
+      const { media, turn } = requireMedia();
+      rooms.voiceAs(roomCode, playerId);
+      const joined = await media.join(roomCode, playerId, socket.id);
+      if (joined.replacedSocketId) {
+        io.to(joined.replacedSocketId).emit('voice:ended', { reason: 'replaced' });
+      }
+      const voice = rooms.findVoice(roomCode);
+      if (!voice?.has(playerId)) {
+        await media.leave(roomCode, playerId, socket.id);
+        throw new AppError('PLAYER_NOT_FOUND', 'Player not found');
+      }
+      voice.setJoined(playerId, true);
+      broadcastState(roomCode);
+      return {
+        routerRtpCapabilities: joined.routerRtpCapabilities,
+        iceServers: iceServersFor(turn, playerId),
+        sendTransport: joined.sendTransport,
+        recvTransport: joined.recvTransport,
+      };
+    });
+  });
+
+  socket.on('voice:ready', (payload, ack) => {
+    mediaAction(ack, async (media) => {
+      const { rtpCapabilities } = parsePayload(voiceReadyPayloadSchema, payload);
+      await media.ready(roomCode, playerId, socket.id, rtpCapabilities);
+      void media.sync(roomCode).catch((err: unknown) => ctx.log?.error(err, 'Voice sync failed'));
+    });
+  });
+
+  socket.on('voice:connectTransport', (payload, ack) => {
+    mediaAction(ack, async (media) => {
+      const { transportId, dtlsParameters } = parsePayload(
+        voiceConnectTransportPayloadSchema,
+        payload,
+      );
+      await media.connectTransport(roomCode, playerId, socket.id, transportId, dtlsParameters);
+    });
+  });
+
+  socket.on('voice:produce', (payload, ack) => {
+    mediaAction(ack, async (media) => {
+      const { rtpParameters, paused } = parsePayload(voiceProducePayloadSchema, payload);
+      const id = await media.produce(roomCode, playerId, socket.id, rtpParameters, !!paused);
+      void media.sync(roomCode).catch((err: unknown) => ctx.log?.error(err, 'Voice sync failed'));
+      return { id };
+    });
+  });
+
+  socket.on('voice:setPaused', (payload, ack) => {
+    mediaAction(ack, async (media) => {
+      const { paused } = parsePayload(voiceSetPausedPayloadSchema, payload);
+      await media.setPaused(roomCode, playerId, socket.id, paused);
+    });
+  });
+
+  socket.on('voice:restartIce', (payload, ack) => {
+    mediaAction(ack, async (media) => {
+      const { transportId } = parsePayload(voiceTransportPayloadSchema, payload);
+      return { iceParameters: await media.restartIce(roomCode, playerId, socket.id, transportId) };
+    });
+  });
+
+  socket.on('voice:leave', (ack) => {
+    respondAsync(ack, async () => {
+      rooms.voiceAs(roomCode, playerId);
+      if (await ctx.voice?.media.leave(roomCode, playerId, socket.id)) {
+        rooms.findVoice(roomCode)?.setJoined(playerId, false);
+        broadcastState(roomCode);
+      }
+    });
+  });
+
+  /** Channel change open to players; the channel rules check what the actor may do. */
+  const channelAction = (
+    ack: Ack | undefined,
+    action: (voice: VoiceChannels, isStoryteller: boolean) => void,
+  ) => {
+    handle(ack, () => {
+      const { voice, isStoryteller } = rooms.voiceAs(roomCode, playerId);
+      action(voice, isStoryteller);
+      broadcastState(roomCode);
+    });
+  };
+  /** Storyteller-only channel change. */
+  const storytellerAction = (ack: Ack | undefined, action: (voice: VoiceChannels) => void) => {
+    handle(ack, () => {
+      action(rooms.voiceFor(roomCode, playerId));
+      broadcastState(roomCode);
+    });
+  };
+
+  socket.on('voice:invite', (payload, ack) => {
+    channelAction(ack, (voice) =>
+      voice.invite(playerId, parsePayload(voiceInvitePayloadSchema, payload).playerIds),
+    );
+  });
+  socket.on('voice:respondInvite', (payload, ack) => {
+    channelAction(ack, (voice) => {
+      const { inviteId, accept } = parsePayload(voiceRespondInvitePayloadSchema, payload);
+      voice.respondToInvite(playerId, inviteId, accept);
+    });
+  });
+  socket.on('voice:cancelInvite', (payload, ack) => {
+    channelAction(ack, (voice) =>
+      voice.cancelInvite(playerId, parsePayload(voiceInviteIdPayloadSchema, payload).inviteId),
+    );
+  });
+  socket.on('voice:returnToSquare', (ack) => {
+    channelAction(ack, (voice) => voice.returnToSquare(playerId));
+  });
+
+  socket.on('voice:talk', (payload, ack) => {
+    storytellerAction(ack, (voice) =>
+      voice.talk(parsePayload(voiceTalkPayloadSchema, payload).playerIds),
+    );
+  });
+  socket.on('voice:move', (payload, ack) => {
+    storytellerAction(ack, (voice) => {
+      const { playerId: targetId, channelId } = parsePayload(voiceMovePayloadSchema, payload);
+      voice.move(targetId, channelId);
+    });
+  });
+  socket.on('voice:setMuted', (payload, ack) => {
+    storytellerAction(ack, (voice) => {
+      const { playerId: targetId, muted } = parsePayload(voiceSetMutedPayloadSchema, payload);
+      voice.setMuted(targetId, muted);
+    });
+  });
+  socket.on('voice:muteAll', (payload, ack) => {
+    storytellerAction(ack, (voice) =>
+      voice.muteAll(parsePayload(voiceMuteAllPayloadSchema, payload).muted),
+    );
+  });
+  socket.on('voice:returnAll', (ack) => {
+    storytellerAction(ack, (voice) => voice.returnAll());
+  });
+  socket.on('voice:setWhispersAllowed', (payload, ack) => {
+    storytellerAction(ack, (voice) =>
+      voice.setWhispersAllowed(parsePayload(voiceSetWhispersAllowedPayloadSchema, payload).allowed),
+    );
+  });
+}
+
+/** Ends the socket's voice session when it disconnects. */
+export function leaveVoiceOnDisconnect(
+  rooms: RoomManager,
+  voice: VoiceServices | undefined,
+  roomCode: string,
+  playerId: string,
+  socketId: string,
+  broadcastState: (roomCode: string) => void,
+  log: Logger | undefined,
+): void {
+  if (!voice) return;
+  voice.media.leave(roomCode, playerId, socketId).then(
+    (left) => {
+      const channels = rooms.findVoice(roomCode);
+      if (!left || !channels) return;
+      channels.setJoined(playerId, false);
+      broadcastState(roomCode);
+    },
+    (err: unknown) => log?.error(err, 'Leaving voice failed'),
+  );
+}
+
+function errorBody(err: unknown, log: Logger | undefined): ErrorBody {
+  if (err instanceof AppError) return err.toBody();
+  log?.error(err, 'Unhandled error in voice handler');
+  return { code: 'INTERNAL_ERROR', message: 'Unexpected error' };
+}

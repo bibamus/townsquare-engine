@@ -34,6 +34,15 @@ describe('RoomManager', () => {
         voteThreshold: 0,
         info: [],
       },
+      voice: {
+        available: false,
+        channels: [{ id: 'square', kind: 'square', memberIds: [st.playerId] }],
+        invites: [],
+        whispersAllowed: true,
+        squareMuted: false,
+        mutedIds: [],
+        joinedIds: [],
+      },
     });
   });
 

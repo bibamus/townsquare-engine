@@ -11,18 +11,23 @@ import { registerRoomRoutes } from './http/rooms-routes.js';
 import { attachSocketServer, type GameServer } from './realtime/socket-server.js';
 import { RoleRegistry, loadSetupTable } from './roles/role-registry.js';
 import { RoomManager } from './rooms/room-manager.js';
+import { VoiceMedia } from './voice/voice-media.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
     rooms: RoomManager;
     roles: RoleRegistry;
     io: GameServer;
+    voiceMedia: VoiceMedia | undefined;
   }
 }
 
 export type AppConfig = Pick<ServerConfig, 'version' | 'webDistDir' | 'maxPlayers'> &
   Partial<
-    Pick<ServerConfig, 'configDir' | 'roleLibraryDir' | 'roleLibraryUrls' | 'roleLibraryWatch'>
+    Pick<
+      ServerConfig,
+      'configDir' | 'roleLibraryDir' | 'roleLibraryUrls' | 'roleLibraryWatch' | 'voice'
+    >
   >;
 
 export async function buildApp(
@@ -46,12 +51,44 @@ export async function buildApp(
     catalog: () => registry.catalog,
     setupTable: loadSetupTable(configDir),
     scheduler: options.scheduler,
+    voiceAvailable: () => media?.available ?? false,
   });
-  const io = attachSocketServer(app.server, rooms, app.log);
+
+  let media: VoiceMedia | undefined;
+  if (config.voice) {
+    const voice = config.voice;
+    if (!voice.announcedAddress && voice.listenIp === '0.0.0.0') {
+      app.log.warn(
+        'RTC_ANNOUNCED_ADDRESS is not set; voice chat only works on this machine (127.0.0.1)',
+      );
+    }
+    try {
+      media = await VoiceMedia.create({
+        listenIp: voice.listenIp,
+        announcedAddress:
+          voice.announcedAddress ?? (voice.listenIp === '0.0.0.0' ? '127.0.0.1' : undefined),
+        port: voice.port,
+        access: (code) => rooms.findVoice(code),
+        log: app.log,
+      });
+    } catch (err) {
+      app.log.error(err, 'Could not start the voice media server; voice chat is disabled');
+    }
+  }
+  const io = attachSocketServer(
+    app.server,
+    rooms,
+    app.log,
+    media && config.voice ? { media, turn: config.voice.turn } : undefined,
+  );
   app.decorate('rooms', rooms);
   app.decorate('roles', registry);
   app.decorate('io', io);
-  app.addHook('onClose', async () => stopWatching?.());
+  app.decorate('voiceMedia', media);
+  app.addHook('onClose', async () => {
+    stopWatching?.();
+    media?.close();
+  });
   // Disconnect sockets first, otherwise open WebSockets keep the HTTP server from closing.
   app.addHook('preClose', async () => {
     io.disconnectSockets(true);

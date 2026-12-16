@@ -3,7 +3,8 @@
 ARG NODE_VERSION=24
 ARG PNPM_VERSION=12.29.0
 
-FROM node:${NODE_VERSION}-alpine AS base
+# Debian (glibc): mediasoup ships prebuilt media workers for glibc only.
+FROM node:${NODE_VERSION}-bookworm-slim AS base
 ARG PNPM_VERSION
 RUN npm install -g pnpm@${PNPM_VERSION}
 WORKDIR /app
@@ -21,14 +22,16 @@ COPY . .
 RUN pnpm build
 
 FROM manifests AS prod-deps
+# Also downloads the prebuilt mediasoup worker (voice).
 RUN pnpm install --frozen-lockfile --prod --filter "@townsquare/server..."
 
-FROM node:${NODE_VERSION}-alpine AS runtime
+FROM node:${NODE_VERSION}-bookworm-slim AS runtime
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
     WEB_DIST_DIR=/app/apps/web/dist \
-    CONFIG_DIR=/app/config
+    CONFIG_DIR=/app/config \
+    RTC_PORT=40000
 WORKDIR /app
 COPY --from=prod-deps /app ./
 COPY --from=build /app/packages/shared/dist packages/shared/dist
@@ -37,7 +40,8 @@ COPY --from=build /app/apps/web/dist apps/web/dist
 # Bundled demo role library and rules; operator libraries are mounted at ROLE_LIBRARY_DIR.
 COPY config config
 USER node
-EXPOSE 3000
+# HTTP + WebSocket, and WebRTC media (voice) on UDP and TCP.
+EXPOSE 3000 40000/udp 40000/tcp
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
-  CMD wget -qO- http://127.0.0.1:${PORT}/api/health || exit 1
+  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
 CMD ["node", "apps/server/dist/index.js"]

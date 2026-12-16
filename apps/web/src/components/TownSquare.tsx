@@ -1,4 +1,10 @@
-import type { ResolvedRole, RoomState, SeatView, SetupView } from '@townsquare/shared';
+import {
+  SQUARE_CHANNEL_ID,
+  type ResolvedRole,
+  type RoomState,
+  type SeatView,
+  type SetupView,
+} from '@townsquare/shared';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
 import { Token, type TokenSize } from './Token.js';
 
@@ -16,6 +22,8 @@ export interface TownSquareProps {
   /** Storyteller: the seat being edited. */
   selectedSeatId?: string;
   onSelectSeat?: (seatId: string) => void;
+  /** Participants currently speaking in voice. */
+  speakingIds?: readonly string[];
 }
 
 const SEAT_RADIUS = 40;
@@ -27,7 +35,13 @@ function tokenSize(seats: number): TokenSize {
 }
 
 /** Players around a circle with their (visible) tokens, life state and reminders. */
-export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: TownSquareProps) {
+export function TownSquare({
+  state,
+  selfId,
+  selectedSeatId,
+  onSelectSeat,
+  speakingIds = [],
+}: TownSquareProps) {
   const { setup, game } = state;
   const roles = roleIndex(setup);
   const nomination = openNomination(game) ?? game.nominations[game.nominations.length - 1];
@@ -36,6 +50,11 @@ export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: Town
   const count = setup.seats.length;
   const alive = setup.seats.filter((s) => s.alive).length;
   const size = tokenSize(count);
+  const speaking = new Set(speakingIds);
+  const voiceMuted = new Set(state.voice.mutedIds);
+  const away = new Set(
+    state.voice.channels.filter((c) => c.id !== SQUARE_CHANNEL_ID).flatMap((c) => c.memberIds),
+  );
 
   return (
     <section aria-label="Town square" className="w-full">
@@ -94,6 +113,11 @@ export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: Town
                 size={size}
                 isSelf={seat.playerId === selfId}
                 selected={seat.id === selectedSeatId}
+                voice={{
+                  speaking: speaking.has(seat.playerId),
+                  muted: voiceMuted.has(seat.playerId),
+                  away: away.has(seat.playerId),
+                }}
                 onSelect={onSelectSeat && (() => onSelectSeat(seat.id))}
               />
             );
@@ -102,6 +126,13 @@ export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: Town
       </div>
     </section>
   );
+}
+
+interface SeatVoice {
+  speaking: boolean;
+  muted: boolean;
+  /** In a whisper or with the storyteller. */
+  away: boolean;
 }
 
 interface SeatVote {
@@ -122,6 +153,7 @@ function Seat({
   size,
   isSelf,
   selected,
+  voice,
   onSelect,
 }: {
   seat: SeatView;
@@ -135,6 +167,7 @@ function Seat({
   size: TokenSize;
   isSelf: boolean;
   selected: boolean;
+  voice: SeatVoice;
   onSelect?: () => void;
 }) {
   const at = (radius: number, angleOffset = 0) => ({
@@ -150,6 +183,9 @@ function Seat({
     !seat.alive && !seat.ghostVoteUsed && 'ghost vote',
     vote?.nominee && 'nominated',
     vote?.raised && 'hand raised',
+    voice.speaking && 'speaking',
+    voice.muted && 'muted',
+    voice.away && 'talking privately',
   ]
     .filter(Boolean)
     .join(', ');
@@ -158,13 +194,20 @@ function Seat({
     <>
       <span className="relative">
         <span
-          className={`block rounded-full ${vote?.pointer ? 'ring-4 ring-amber-300' : vote?.nominee ? 'ring-2 ring-red-400' : ''}`}
+          className={`block rounded-full ${vote?.pointer ? 'ring-4 ring-amber-300' : vote?.nominee ? 'ring-2 ring-red-400' : voice.speaking ? 'ring-4 ring-emerald-400' : ''}`}
+          data-speaking={voice.speaking || undefined}
         >
           <Token role={shown} alignment={seat.alignment} size={size} dead={!seat.alive} />
         </span>
         {vote?.raised && (
           <span className="absolute -left-2 -top-2 text-lg" title="Hand raised" aria-hidden>
             ✋
+          </span>
+        )}
+        {(voice.muted || voice.away) && (
+          <span className="absolute -right-2 bottom-3 flex flex-col gap-0.5 text-xs" aria-hidden>
+            {voice.muted && <span title="Muted">??</span>}
+            {voice.away && <span title="Talking privately">??</span>}
           </span>
         )}
         {!seat.alive && !seat.ghostVoteUsed && (

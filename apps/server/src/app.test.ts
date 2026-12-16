@@ -72,7 +72,38 @@ describe('loadConfig', () => {
       roleLibraryDir: undefined,
       roleLibraryUrls: [],
       roleLibraryWatch: false,
+      voice: {
+        listenIp: '0.0.0.0',
+        announcedAddress: undefined,
+        port: 40000,
+        turn: { urls: [], secret: undefined, ttlSeconds: 43200 },
+      },
     });
+  });
+
+  it('reads voice settings', () => {
+    expect(loadConfig({ VOICE_ENABLED: 'false' }).voice).toBeUndefined();
+    expect(
+      loadConfig({
+        RTC_LISTEN_IP: '10.0.0.2',
+        RTC_ANNOUNCED_ADDRESS: 'voice.example.org',
+        RTC_PORT: '41000',
+        TURN_URLS: 'turn:turn.example.org:3478?transport=udp, turns:turn.example.org:5349',
+        TURN_SECRET: 'secret',
+        TURN_TTL: '600',
+      }).voice,
+    ).toEqual({
+      listenIp: '10.0.0.2',
+      announcedAddress: 'voice.example.org',
+      port: 41000,
+      turn: {
+        urls: ['turn:turn.example.org:3478?transport=udp', 'turns:turn.example.org:5349'],
+        secret: 'secret',
+        ttlSeconds: 600,
+      },
+    });
+    expect(() => loadConfig({ TURN_URLS: 'https://x' })).toThrow(/Invalid TURN_URLS/);
+    expect(() => loadConfig({ RTC_PORT: '70000' })).toThrow(/Invalid RTC_PORT/);
   });
 
   it('reads role library settings', () => {

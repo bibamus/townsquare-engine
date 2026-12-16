@@ -9,12 +9,41 @@ services:
     environment:
       PORT: ${PORT:-3000}
       ROLE_LIBRARY_DIR: /data/roles
+      RTC_PORT: ${RTC_PORT:-40000}
     ports:
       - '${PORT:-3000}:${PORT:-3000}'
+      # Voice media (WebRTC). Set RTC_ANNOUNCED_ADDRESS in .env to the public IP or hostname.
+      - '${RTC_PORT:-40000}:${RTC_PORT:-40000}/udp'
+      - '${RTC_PORT:-40000}:${RTC_PORT:-40000}/tcp'
     volumes:
       # Put your own role library JSON files here (see docs/role-libraries.md).
       - ./data/roles:/data/roles:ro
 
+  # Optional TURN relay for players behind strict NATs / firewalls (see docs/voice.md).
+  # Start with: docker compose --profile turn up -d
+  # Set TURN_SECRET (shared with the app) and TURN_URLS in .env.
+  coturn:
+    image: coturn/coturn:4.6
+    profiles: [turn]
+    restart: unless-stopped
+    # Host networking avoids publishing the whole relay port range through Docker's proxy.
+    network_mode: host
+    environment:
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_REALM: ${TURN_REALM:-townsquare}
+      # e.g. --external-ip=203.0.113.10 when the host is behind NAT.
+      TURN_EXTRA_ARGS: ${TURN_EXTRA_ARGS:-}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        [ -n "$$TURN_SECRET" ] || { echo 'TURN_SECRET is not set (see .env.example)' >&2; exit 1; }
+        exec turnserver --listening-port=3478 --fingerprint --use-auth-secret \
+          --static-auth-secret="$$TURN_SECRET" --realm="$$TURN_REALM" \
+          --min-port=49160 --max-port=49200 --no-cli --no-tlsv1 --no-tlsv1_1 \
+          --no-multicast-peers --denied-peer-ip=10.0.0.0-10.255.255.255 \
+          --denied-peer-ip=172.16.0.0-172.31.255.255 \
+          --denied-peer-ip=192.168.0.0-192.168.255.255 --log-file=stdout $$TURN_EXTRA_ARGS
+
   # Added in later milestones (see docs/mvp-plan.md):
-  # - livekit: self-hosted voice server (Milestone 6)
   # - caddy:   automatic TLS reverse proxy (Milestone 7)

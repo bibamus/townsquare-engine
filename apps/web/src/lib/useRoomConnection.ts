@@ -35,7 +35,46 @@ export interface RoomConnection {
   chat: ChatMessage[];
   /** Town chat, or a whisper when `recipientId` is given. */
   sendChat: SendChat;
+  /** Voice channel actions (who talks to whom). */
+  voice: VoiceActions;
+  /** Media signalling for the voice client. */
+  signal: VoiceSignal;
 }
+
+export interface VoiceActions {
+  invite: (playerIds: string[]) => Promise<AckResponse>;
+  respondInvite: (inviteId: string, accept: boolean) => Promise<AckResponse>;
+  cancelInvite: (inviteId: string) => Promise<AckResponse>;
+  returnToSquare: () => Promise<AckResponse>;
+  talk: (playerIds: string[]) => Promise<AckResponse>;
+  move: (playerId: string, channelId: string) => Promise<AckResponse>;
+  setMuted: (playerId: string, muted: boolean) => Promise<AckResponse>;
+  muteAll: (muted: boolean) => Promise<AckResponse>;
+  returnAll: () => Promise<AckResponse>;
+  setWhispersAllowed: (allowed: boolean) => Promise<AckResponse>;
+}
+
+export type VoiceServerEvent =
+  'voice:consumer' | 'voice:consumerClosed' | 'voice:speaking' | 'voice:ended';
+export type VoiceEventPayload<E extends VoiceServerEvent> = Parameters<ServerToClientEvents[E]>[0];
+
+export interface VoiceSignal {
+  request: <T = undefined>(
+    event: keyof ClientToServerEvents,
+    payload?: unknown,
+  ) => Promise<AckResponse<T>>;
+  subscribe: <E extends VoiceServerEvent>(
+    event: E,
+    handler: (payload: VoiceEventPayload<E>) => void,
+  ) => () => void;
+}
+
+const VOICE_EVENTS: VoiceServerEvent[] = [
+  'voice:consumer',
+  'voice:consumerClosed',
+  'voice:speaking',
+  'voice:ended',
+];
 
 export type SendChat = (text: string, recipientId?: string) => Promise<AckResponse>;
 
@@ -96,6 +135,7 @@ export function useRoomConnection(
   const [endReason, setEndReason] = useState<EndReason>();
   const [chat, setChat] = useState<ChatMessage[]>([]);
   const socketRef = useRef<ClientSocket | null>(null);
+  const voiceListeners = useRef(new Map<VoiceServerEvent, Set<(payload: unknown) => void>>());
   const onEndedRef = useRef(onEnded);
   useEffect(() => {
     onEndedRef.current = onEnded;
@@ -122,6 +162,11 @@ export function useRoomConnection(
       ),
     );
     socket.on('session:ended', ({ reason }) => end(reason));
+    for (const event of VOICE_EVENTS) {
+      (socket.on as (e: string, fn: (payload: unknown) => void) => void)(event, (payload) => {
+        for (const handler of voiceListeners.current.get(event) ?? []) handler(payload);
+      });
+    }
     socket.on('connect_error', (err) => {
       if (err.message === INVALID_SESSION_ERROR) end('invalid_session');
       else setStatus('reconnecting');
@@ -221,5 +266,50 @@ export function useRoomConnection(
     [emit],
   );
 
-  return { status, state, endReason, leave, kick, setup, grimoire, game, chat, sendChat };
+  const voice = useMemo<VoiceActions>(
+    () => ({
+      invite: (playerIds) => emit('voice:invite', { playerIds }),
+      respondInvite: (inviteId, accept) => emit('voice:respondInvite', { inviteId, accept }),
+      cancelInvite: (inviteId) => emit('voice:cancelInvite', { inviteId }),
+      returnToSquare: () => emit('voice:returnToSquare'),
+      talk: (playerIds) => emit('voice:talk', { playerIds }),
+      move: (playerId, channelId) => emit('voice:move', { playerId, channelId }),
+      setMuted: (playerId, muted) => emit('voice:setMuted', { playerId, muted }),
+      muteAll: (muted) => emit('voice:muteAll', { muted }),
+      returnAll: () => emit('voice:returnAll'),
+      setWhispersAllowed: (allowed) => emit('voice:setWhispersAllowed', { allowed }),
+    }),
+    [emit],
+  );
+
+  const signal = useMemo<VoiceSignal>(
+    () => ({
+      request: <T = undefined>(event: keyof ClientToServerEvents, payload?: unknown) =>
+        payload === undefined ? emit<T>(event) : emit<T>(event, payload),
+      subscribe: (event, handler) => {
+        const listeners = voiceListeners.current;
+        const set = listeners.get(event) ?? new Set();
+        listeners.set(event, set);
+        const fn = handler as (payload: unknown) => void;
+        set.add(fn);
+        return () => set.delete(fn);
+      },
+    }),
+    [emit],
+  );
+
+  return {
+    status,
+    state,
+    endReason,
+    leave,
+    kick,
+    setup,
+    grimoire,
+    game,
+    chat,
+    sendChat,
+    voice,
+    signal,
+  };
 }

@@ -15,6 +15,7 @@ import { ChatLog } from '../chat/chat-log.js';
 import { AppError } from '../errors.js';
 import { GameFlow, type Actor, type Scheduler } from '../game/game-flow.js';
 import { GameSetup, type RandomInt } from '../game/game-setup.js';
+import { VoiceChannels } from '../voice/voice-channels.js';
 
 interface PlayerRecord {
   id: string;
@@ -34,6 +35,7 @@ interface RoomRecord {
   setup: GameSetup;
   game: GameFlow;
   chat: ChatLog;
+  voice: VoiceChannels;
 }
 
 export interface ChatDelivery {
@@ -62,6 +64,8 @@ export interface RoomManagerOptions {
   randomInt?: RandomInt;
   /** Timer for the voting clock hand (injectable for tests). */
   scheduler?: Scheduler;
+  /** Whether the voice media server is running. */
+  voiceAvailable?: () => boolean;
 }
 
 const EMPTY_CATALOG = new RoleCatalog([]);
@@ -86,6 +90,7 @@ export class RoomManager {
       setupTable: this.options.setupTable ?? { rows: [] },
       randomInt: this.options.randomInt,
     });
+    const voice = new VoiceChannels(storyteller.id);
     this.rooms.set(code, {
       code,
       storytellerId: storyteller.id,
@@ -96,8 +101,10 @@ export class RoomManager {
         setup,
         scheduler: this.options.scheduler,
         onChange: () => this.changeListener?.(code),
+        onPhaseChange: (phase) => voice.setPhase(phase),
       }),
       chat: new ChatLog(),
+      voice,
     });
     return this.registerSession(code, storyteller);
   }
@@ -121,6 +128,7 @@ export class RoomManager {
     const player = this.createPlayer(name, 'player');
     room.players.set(player.id, player);
     room.setup.addSeat(player.id);
+    room.voice.addParticipant(player.id);
     return this.registerSession(room.code, player);
   }
 
@@ -151,6 +159,7 @@ export class RoomManager {
         reveal: room.game.currentPhase === 'ended',
       }),
       game: room.game.view(viewerId, isStoryteller),
+      voice: room.voice.view(viewerId, isStoryteller, this.options.voiceAvailable?.() ?? false),
     };
   }
 
@@ -184,6 +193,28 @@ export class RoomManager {
       game: room.game,
       actor: { playerId: actorId, isStoryteller: room.storytellerId === actorId },
     };
+  }
+
+  /** The room's voice channels and whether the actor is the storyteller. */
+  voiceAs(roomCode: string, actorId: string): { voice: VoiceChannels; isStoryteller: boolean } {
+    const room = this.requireRoom(roomCode);
+    this.requirePlayer(roomCode, actorId);
+    return { voice: room.voice, isStoryteller: room.storytellerId === actorId };
+  }
+
+  /** The room's voice channels, for storyteller-only actions. */
+  voiceFor(roomCode: string, actorId: string): VoiceChannels {
+    return this.requireStoryteller(roomCode, actorId).voice;
+  }
+
+  /** Voice channels of a room, or `undefined` once it is closed. */
+  findVoice(roomCode: string): VoiceChannels | undefined {
+    return this.rooms.get(roomCode)?.voice;
+  }
+
+  /** Codes of all open rooms. */
+  roomCodes(): string[] {
+    return [...this.rooms.keys()];
   }
 
   /** Posts to the town chat or whispers to one other participant. */
@@ -291,6 +322,7 @@ export class RoomManager {
     this.sessions.delete(player.sessionToken);
     room.players.delete(playerId);
     room.setup.removeSeat(playerId);
+    room.voice.removeParticipant(playerId);
   }
 
   private registerSession(roomCode: string, player: PlayerRecord): SessionInfo {

@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import type { TurnConfig } from './voice/turn.js';
 
 /** The repository's `config/` directory (same relative location from `src/` and `dist/`). */
 export const DEFAULT_CONFIG_DIR = fileURLToPath(new URL('../../../config/', import.meta.url));
@@ -19,6 +20,18 @@ export interface ServerConfig {
   roleLibraryUrls: string[];
   /** Reload `roleLibraryDir` when files change. */
   roleLibraryWatch: boolean;
+  /** Voice chat (mediasoup SFU); disabled when undefined. */
+  voice: VoiceConfig | undefined;
+}
+
+export interface VoiceConfig {
+  /** Local address the RTC port binds to. */
+  listenIp: string;
+  /** Public IP or host name clients send media to; required behind NAT / in Docker. */
+  announcedAddress: string | undefined;
+  /** Single UDP + TCP port for all WebRTC media (`0` = random, for tests). */
+  port: number;
+  turn: TurnConfig;
 }
 
 function parseIntInRange(name: string, raw: string | undefined, fallback: number, max: number) {
@@ -48,5 +61,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     roleLibraryDir: env.ROLE_LIBRARY_DIR || undefined,
     roleLibraryUrls: parseUrls(env.ROLE_LIBRARY_URLS),
     roleLibraryWatch: env.ROLE_LIBRARY_WATCH === 'true',
+    voice: env.VOICE_ENABLED === 'false' ? undefined : loadVoiceConfig(env),
+  };
+}
+
+function loadVoiceConfig(env: NodeJS.ProcessEnv): VoiceConfig {
+  const urls = (env.TURN_URLS ?? '').split(/[\s,]+/).filter(Boolean);
+  for (const url of urls) {
+    if (!/^(stun|turns?):/i.test(url)) throw new Error(`Invalid TURN_URLS entry: ${url}`);
+  }
+  return {
+    listenIp: env.RTC_LISTEN_IP || '0.0.0.0',
+    announcedAddress: env.RTC_ANNOUNCED_ADDRESS || undefined,
+    port: parseIntInRange('RTC_PORT', env.RTC_PORT, 40000, 65535),
+    turn: {
+      urls,
+      secret: env.TURN_SECRET || undefined,
+      ttlSeconds: parseIntInRange('TURN_TTL', env.TURN_TTL, 12 * 3600, 7 * 24 * 3600),
+    },
   };
 }

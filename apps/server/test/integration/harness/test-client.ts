@@ -10,6 +10,8 @@ import type {
   ServerToClientEvents,
   SessionEndReason,
   SessionInfo,
+  VoiceConsumerInfo,
+  VoiceEndReason,
 } from '@townsquare/shared';
 import { chatViolations, playerViewViolations } from './invariants.js';
 
@@ -50,6 +52,12 @@ export class TestClient {
   /** Chat messages received on the current connection (history + live), oldest first. */
   readonly chat: ChatMessage[] = [];
   private chatWaiters: (() => void)[] = [];
+  /** Audio this client receives, by consumer ID. */
+  readonly consumers = new Map<string, VoiceConsumerInfo>();
+  /** Latest `voice:speaking` IDs. */
+  speaking: string[] = [];
+  readonly voiceEnded: VoiceEndReason[] = [];
+  private voiceWaiters: (() => void)[] = [];
   private socket: ClientSocket | undefined;
   private waiters: Waiter[] = [];
 
@@ -95,6 +103,24 @@ export class TestClient {
       for (const message of messages) this.receiveChat(message);
     });
     socket.on('chat:message', (message) => this.receiveChat(message));
+    this.consumers.clear();
+    socket.on('voice:consumer', (consumer) => {
+      this.consumers.set(consumer.id, consumer);
+      this.notifyVoice();
+    });
+    socket.on('voice:consumerClosed', ({ consumerId }) => {
+      this.consumers.delete(consumerId);
+      this.notifyVoice();
+    });
+    socket.on('voice:speaking', ({ playerIds }) => {
+      this.speaking = playerIds;
+      this.notifyVoice();
+    });
+    socket.on('voice:ended', ({ reason }) => {
+      this.voiceEnded.push(reason);
+      this.consumers.clear();
+      this.notifyVoice();
+    });
 
     const connected = new Promise<void>((resolve, reject) => {
       socket.once('connect', () => resolve());
@@ -151,6 +177,42 @@ export class TestClient {
     });
   }
 
+  /** IDs of the speakers this client currently receives audio from, sorted. */
+  get hearing(): string[] {
+    return [...this.consumers.values()].map((c) => c.speakerId).sort();
+  }
+
+  private notifyVoice(): void {
+    const waiters = this.voiceWaiters;
+    this.voiceWaiters = [];
+    for (const notify of waiters) notify();
+  }
+
+  /** Resolves once the voice events received so far satisfy the predicate. */
+  waitForVoice(
+    predicate: (client: TestClient) => boolean,
+    label = 'voice state',
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.voiceWaiters = this.voiceWaiters.filter((w) => w !== check);
+        reject(
+          new Error(`${this.name}: timed out waiting for ${label}; hearing ${this.hearing.join()}`),
+        );
+      }, timeoutMs);
+      const check = () => {
+        if (predicate(this)) {
+          clearTimeout(timer);
+          resolve();
+        } else {
+          this.voiceWaiters.push(check);
+        }
+      };
+      check();
+    });
+  }
+
   private receive(state: RoomState): void {
     this.latest = state;
     this.history.push(state);
@@ -159,6 +221,7 @@ export class TestClient {
         ...playerViewViolations(state, this.playerId).map((v) => `${this.name}: ${v}`),
       );
     }
+    this.notifyVoice();
     const waiters = this.waiters;
     this.waiters = [];
     for (const waiter of waiters) {
