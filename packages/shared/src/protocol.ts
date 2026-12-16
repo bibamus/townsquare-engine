@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INFO_TEXT_MAX_LENGTH, VOTE_SECONDS_MAX, VOTE_SECONDS_MIN } from './game.js';
 import { REMINDER_TEXT_MAX_LENGTH } from './grimoire.js';
 import type { ErrorBody, RoomState } from './rooms.js';
 
@@ -45,6 +46,49 @@ export const removeReminderPayloadSchema = z.object({
   seatId: seatIdSchema,
   reminderId: z.string().min(1).max(100),
 });
+export const setGhostVotePayloadSchema = z.object({ seatId: seatIdSchema, used: z.boolean() });
+
+// Game flow
+const idSchema = z.string().min(1).max(100);
+export const endGamePayloadSchema = z.object({ winner: z.enum(['good', 'evil']).nullable() });
+export const sendInfoPayloadSchema = z.object({
+  playerIds: z.array(idSchema).min(1).max(50),
+  kind: z.enum(['text', 'role', 'card', 'grimoire']),
+  text: z.string().trim().max(INFO_TEXT_MAX_LENGTH).optional(),
+  roleIds: z.array(idSchema).max(10).optional(),
+  alignment: z.enum(['good', 'evil']).optional(),
+  seatIds: z.array(seatIdSchema).max(20).optional(),
+});
+export const nominatePayloadSchema = z.object({
+  /** Storyteller only: nominate on behalf of this seat. Players always nominate as themselves. */
+  nominatorSeatId: seatIdSchema.optional(),
+  nomineeSeatId: seatIdSchema,
+});
+export const nominationIdPayloadSchema = z.object({ nominationId: idSchema });
+export const startVotePayloadSchema = z.object({
+  nominationId: idSchema,
+  hidden: z.boolean().optional(),
+  secondsPerSeat: z.number().min(VOTE_SECONDS_MIN).max(VOTE_SECONDS_MAX).optional(),
+});
+export const setMultiplierPayloadSchema = z.object({
+  nominationId: idSchema,
+  seatId: seatIdSchema,
+  multiplier: z.number().int().min(-10).max(10),
+});
+export const setHandPayloadSchema = z.object({
+  raised: z.boolean(),
+  /** Storyteller only: set the hand of this seat. */
+  seatId: seatIdSchema.optional(),
+});
+export const executePayloadSchema = z.object({ seatId: seatIdSchema.nullable() });
+
+export type SetGhostVotePayload = z.infer<typeof setGhostVotePayloadSchema>;
+export type EndGamePayload = z.infer<typeof endGamePayloadSchema>;
+export type SendInfoPayload = z.infer<typeof sendInfoPayloadSchema>;
+export type NominatePayload = z.infer<typeof nominatePayloadSchema>;
+export type StartVotePayload = z.infer<typeof startVotePayloadSchema>;
+export type SetMultiplierPayload = z.infer<typeof setMultiplierPayloadSchema>;
+export type SetHandPayload = z.infer<typeof setHandPayloadSchema>;
 
 export type SetAlivePayload = z.infer<typeof setAlivePayloadSchema>;
 export type SetStatusPayload = z.infer<typeof setStatusPayloadSchema>;
@@ -110,4 +154,36 @@ export interface ClientToServerEvents {
   'grimoire:setAlignment': (payload: SetAlignmentPayload, ack: Ack) => void;
   'grimoire:addReminder': (payload: AddReminderPayload, ack: Ack) => void;
   'grimoire:removeReminder': (payload: RemoveReminderPayload, ack: Ack) => void;
+  /** Mark a ghost vote as spent / returned. */
+  'grimoire:setGhostVote': (payload: SetGhostVotePayload, ack: Ack) => void;
+  /** Return every spent ghost vote (`ability`/`ghost-votes`). */
+  'grimoire:restoreGhostVotes': (ack: Ack) => void;
+
+  // Game flow — storyteller only.
+  /** Setup → first night. Every seat needs a character. */
+  'game:start': (ack: Ack) => void;
+  /** Night → day, day → next night. */
+  'game:advance': (ack: Ack) => void;
+  /** End the game and reveal the grimoire to everyone. */
+  'game:end': (payload: EndGamePayload, ack: Ack) => void;
+  /** Back to setup for a new game (keeps script, seats and characters). */
+  'game:reset': (ack: Ack) => void;
+  /** Private information for one or more players. */
+  'info:send': (payload: SendInfoPayload, ack: Ack) => void;
+  /** Show every seated player their character (`ability`/`distribute-roles`). */
+  'info:distributeRoles': (ack: Ack) => void;
+
+  // Day.
+  /** Players nominate as themselves; the storyteller on behalf of any seat. */
+  'nomination:create': (payload: NominatePayload, ack: Ack) => void;
+  /** Storyteller only: remove a nomination (stops its vote). */
+  'nomination:cancel': (payload: { nominationId: string }, ack: Ack) => void;
+  /** Storyteller only: start the clock hand. */
+  'vote:start': (payload: StartVotePayload, ack: Ack) => void;
+  /** Storyteller only: weight of a seat's vote for one nomination. */
+  'vote:setMultiplier': (payload: SetMultiplierPayload, ack: Ack) => void;
+  /** Raise / lower the own hand (storyteller: any seat) before the clock hand passes. */
+  'vote:setHand': (payload: SetHandPayload, ack: Ack) => void;
+  /** Storyteller only: execute a seat (`null` = nobody is executed today). */
+  'day:execute': (payload: { seatId: string | null }, ack: Ack) => void;
 }

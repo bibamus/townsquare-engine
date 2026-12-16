@@ -1,3 +1,4 @@
+export * from './game.js';
 export * from './grimoire.js';
 export * from './ids.js';
 export * from './protocol.js';

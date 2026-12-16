@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RoomState } from '@townsquare/shared';
+import { gameView } from '../test/fixtures.js';
 import { LobbyView, type LobbyViewProps } from './LobbyView.js';
 
 const state: RoomState = {
@@ -13,6 +14,7 @@ const state: RoomState = {
     { id: 'b', name: 'Bob', role: 'player', connected: false },
   ],
   setup: { script: null, seats: [], tokens: [], distribution: null },
+  game: gameView(),
 };
 
 const renderLobby = (props: Partial<LobbyViewProps> = {}) => {

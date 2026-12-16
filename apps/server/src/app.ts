@@ -5,6 +5,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { APP_NAME, type ApiErrorResponse, type HealthResponse } from '@townsquare/shared';
 import { DEFAULT_CONFIG_DIR, type ServerConfig } from './config.js';
 import { AppError } from './errors.js';
+import type { Scheduler } from './game/game-flow.js';
 import { registerRoleRoutes } from './http/roles-routes.js';
 import { registerRoomRoutes } from './http/rooms-routes.js';
 import { attachSocketServer, type GameServer } from './realtime/socket-server.js';
@@ -26,7 +27,7 @@ export type AppConfig = Pick<ServerConfig, 'version' | 'webDistDir' | 'maxPlayer
 
 export async function buildApp(
   config: AppConfig,
-  options: { logger?: boolean; fetch?: typeof fetch } = {},
+  options: { logger?: boolean; fetch?: typeof fetch; scheduler?: Scheduler } = {},
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false });
 
@@ -44,6 +45,7 @@ export async function buildApp(
     maxPlayers: config.maxPlayers,
     catalog: () => registry.catalog,
     setupTable: loadSetupTable(configDir),
+    scheduler: options.scheduler,
   });
   const io = attachSocketServer(app.server, rooms, app.log);
   app.decorate('rooms', rooms);

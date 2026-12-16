@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedRole, RoomState } from '@townsquare/shared';
 import type { GrimoireActions } from '../lib/useRoomConnection.js';
+import { gameView } from '../test/fixtures.js';
 import { RichText } from './RichText.js';
 import { SeatEditor } from './SeatEditor.js';
 import { Token } from './Token.js';
@@ -18,7 +19,10 @@ const roles = [
   role('wanderer', 'traveller', { reminders: ['Seen'] }),
 ];
 
-function makeState(overrides: Partial<RoomState['setup']> = {}): RoomState {
+function makeState(
+  overrides: Partial<RoomState['setup']> = {},
+  game: Partial<RoomState['game']> = {},
+): RoomState {
   return {
     code: 'ABC234',
     storytellerId: 'st',
@@ -42,16 +46,18 @@ function makeState(overrides: Partial<RoomState['setup']> = {}): RoomState {
           roleId: 'alpha',
           alignment: 'evil',
           alive: true,
+          ghostVoteUsed: false,
           drunk: true,
           poisoned: false,
           reminders: [{ id: 'r1', roleId: 'beta', text: 'Beta global' }],
         },
-        { id: 's2', playerId: 'b', alive: false, reminders: [] },
+        { id: 's2', playerId: 'b', alive: false, ghostVoteUsed: false, reminders: [] },
       ],
       tokens: [],
       distribution: null,
       ...overrides,
     },
+    game: gameView(game),
   };
 }
 
@@ -83,7 +89,7 @@ describe('TownSquare', () => {
     expect(screen.getByTestId('alive-count').textContent).toBe('1 / 2 alive');
     const alice = screen.getByRole('button', { name: 'Alice, ALPHA' });
     expect(within(alice).getByLabelText('Drunk')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Bob, dead' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Bob, dead, ghost vote' })).toBeTruthy();
     expect(screen.getByTitle('BETA: Beta global')).toBeTruthy();
     fireEvent.click(alice);
     expect(onSelect).toHaveBeenCalledWith('s1');
@@ -92,7 +98,7 @@ describe('TownSquare', () => {
   it('is read-only for players', () => {
     render(<TownSquare state={makeState()} selfId="b" />);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
-    expect(screen.getByRole('group', { name: 'Bob, dead' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Bob, dead, ghost vote' })).toBeTruthy();
   });
 });
 
@@ -105,6 +111,8 @@ describe('SeatEditor', () => {
       setAlignment: vi.fn(ok),
       addReminder: vi.fn(ok),
       removeReminder: vi.fn(ok),
+      setGhostVote: vi.fn(ok),
+      restoreGhostVotes: vi.fn(ok),
     };
     const assignRole = vi.fn(ok);
     const onResult = vi.fn();

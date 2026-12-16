@@ -420,16 +420,16 @@ interface VoiceState {
       to all
 
 ### Milestone 4 — Game flow: nights & days (≈3–4 days)
-- [ ] Phase state machine (setup → night → day → … → ended), day counter
-- [ ] Night order panel for storyteller (from the night order builder, with reminders)
-- [ ] Storyteller → player private info (text, "show role token", `card` and
+- [x] Phase state machine (setup → night → day → … → ended), day counter
+- [x] Night order panel for storyteller (from the night order builder, with reminders)
+- [x] Storyteller → player private info (text, "show role token", `card` and
       `grimoire` signals)
-- [ ] Specials: `ghost-votes`, `distribute-roles`, `hidden` & `multiplier` votes,
+- [x] Specials: `ghost-votes`, `distribute-roles`, `hidden` & `multiplier` votes,
       `replace-character` at reveal
-- [ ] Day: nominations (each player nominates / is nominated at most once per day)
-- [ ] Voting: clock hand moves seat by seat, live hand raising, ghost votes, tally,
+- [x] Day: nominations (each player nominates / is nominated at most once per day)
+- [x] Voting: clock hand moves seat by seat, live hand raising, ghost votes, tally,
       "on the block" tracking, execution
-- [ ] End game: declare winner, reveal grimoire to all
+- [x] End game: declare winner, reveal grimoire to all
 
 ### Milestone 5 — Text chat (≈1–2 days)
 - [ ] Public town chat

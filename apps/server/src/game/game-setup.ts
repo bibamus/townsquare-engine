@@ -11,6 +11,7 @@ import {
   isRoleReminder,
   lookupDistribution,
   parseRoleLibrary,
+  replacesCharacter,
   resolveScript,
   teamAlignment,
   type Alignment,
@@ -37,11 +38,12 @@ export interface GameSetupOptions {
   randomInt?: RandomInt;
 }
 
-interface Seat {
+export interface Seat {
   id: string;
   playerId: string;
   roleId: string | undefined;
   alive: boolean;
+  ghostVoteUsed: boolean;
   alignment: Alignment | undefined;
   drunk: boolean;
   poisoned: boolean;
@@ -53,11 +55,17 @@ const newSeat = (playerId: string): Seat => ({
   playerId,
   roleId: undefined,
   alive: true,
+  ghostVoteUsed: false,
   alignment: undefined,
   drunk: false,
   poisoned: false,
   reminders: [],
 });
+
+export interface SetupViewOptions {
+  /** End of game: everyone sees the full grimoire. */
+  reveal?: boolean;
+}
 
 interface RoomLibrary {
   layer: LibraryLayer;
@@ -276,7 +284,41 @@ export class GameSetup {
   // -------------------------------------------------------------------------
 
   setAlive(seatId: string, alive: boolean): void {
-    this.getSeat(seatId).alive = alive;
+    const seat = this.getSeat(seatId);
+    seat.alive = alive;
+    if (alive) seat.ghostVoteUsed = false;
+  }
+
+  setGhostVote(seatId: string, used: boolean): void {
+    this.getSeat(seatId).ghostVoteUsed = used;
+  }
+
+  restoreGhostVotes(): void {
+    for (const seat of this.seats) seat.ghostVoteUsed = false;
+  }
+
+  /** Clears the grimoire for a new game; script, seating and characters are kept. */
+  resetForNewGame(): void {
+    for (const seat of this.seats) {
+      Object.assign(seat, {
+        alive: true,
+        ghostVoteUsed: false,
+        alignment: undefined,
+        drunk: false,
+        poisoned: false,
+        reminders: [],
+      });
+    }
+  }
+
+  /** Throws unless a script is loaded and every seat has a character. */
+  assertReadyToStart(): void {
+    if (!this.script) throw new AppError('SETUP_FAILED', 'Load a script first');
+    if (this.seats.length === 0) throw new AppError('SETUP_FAILED', 'Nobody has joined yet');
+    const unassigned = this.seats.filter((s) => !s.roleId).length;
+    if (unassigned > 0) {
+      throw new AppError('SETUP_FAILED', `${unassigned} seat(s) have no character`);
+    }
   }
 
   setStatus(seatId: string, status: { drunk?: boolean; poisoned?: boolean }): void {
@@ -319,14 +361,34 @@ export class GameSetup {
     if (seat.reminders.length === before) throw new AppError('NOT_FOUND', 'Reminder not found');
   }
 
-  private getSeat(seatId: string): Seat {
+  getSeat(seatId: string): Seat {
     const seat = this.seats.find((s) => s.id === seatId);
     if (!seat) throw new AppError('SEAT_NOT_FOUND', 'Seat not found');
     return seat;
   }
 
+  /** Seats in seating order (read-only for callers). */
+  getSeats(): readonly Readonly<Seat>[] {
+    return this.seats;
+  }
+
+  seatOf(playerId: string): Readonly<Seat> | undefined {
+    return this.seats.find((s) => s.playerId === playerId);
+  }
+
+  get tokensInPlay(): readonly string[] {
+    return this.tokenIds;
+  }
+
+  /** Characters on a seat plus fabled / loric tokens in play. */
+  rolesInPlay(): ResolvedRole[] {
+    const ids = new Set<string>(this.tokenIds);
+    for (const seat of this.seats) if (seat.roleId) ids.add(seat.roleId);
+    return [...ids].flatMap((id) => this.findRole(id) ?? []);
+  }
+
   /** A character on the script, or a fabled / loric in play. */
-  private findRole(id: string): ResolvedRole | undefined {
+  findRole(id: string): ResolvedRole | undefined {
     return this.findScriptRole(id) ?? this.findToken(id);
   }
 
@@ -354,7 +416,7 @@ export class GameSetup {
   // View
   // -------------------------------------------------------------------------
 
-  view(viewerId: string, isStoryteller: boolean): SetupView {
+  view(viewerId: string, isStoryteller: boolean, options: SetupViewOptions = {}): SetupView {
     const script = this.script;
     const nonTravellers = this.seats.filter((s) => this.seatTeam(s) !== 'traveller').length;
     const distribution = lookupDistribution(this.options.setupTable, nonTravellers) ?? null;
@@ -368,7 +430,9 @@ export class GameSetup {
             nightOrder: script.nightOrder,
           }
         : null,
-      seats: this.seats.map((seat) => this.seatView(seat, viewerId, isStoryteller)),
+      seats: this.seats.map((seat) =>
+        this.seatView(seat, viewerId, isStoryteller || options.reveal === true, options.reveal),
+      ),
       tokens: this.tokenIds.flatMap((id) => this.findToken(id) ?? []),
       distribution,
     };
@@ -383,14 +447,23 @@ export class GameSetup {
     return view;
   }
 
-  private seatView(seat: Seat, viewerId: string, isStoryteller: boolean): SeatView {
+  /** `isStoryteller`: full grimoire access (the storyteller, or everyone at the reveal). */
+  private seatView(seat: Seat, viewerId: string, isStoryteller: boolean, reveal = false): SeatView {
     const own = seat.playerId === viewerId;
     const view: SeatView = {
       id: seat.id,
       playerId: seat.playerId,
       alive: seat.alive,
+      ghostVoteUsed: seat.ghostVoteUsed,
       reminders: [],
     };
+    if (reveal) {
+      const replacement = seat.reminders.find((r) => {
+        const role = r.roleId === null ? undefined : this.findRole(r.roleId);
+        return role !== undefined && replacesCharacter(role);
+      });
+      if (replacement?.roleId) view.revealedRoleId = replacement.roleId;
+    }
     if (seat.roleId && (isStoryteller || own || this.seatTeam(seat) === 'traveller')) {
       view.roleId = seat.roleId;
     }

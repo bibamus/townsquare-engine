@@ -1,0 +1,293 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AckResponse, NominationView, ResolvedRole, RoomState } from '@townsquare/shared';
+import type { GameActions } from '../lib/useRoomConnection.js';
+import { gameView } from '../test/fixtures.js';
+import { DayPanel } from './DayPanel.js';
+import { GamePanel, NightOrderPanel } from './GamePanel.js';
+import { InfoComposer, InfoInbox } from './InfoPanel.js';
+
+afterEach(cleanup);
+
+const ok = (): Promise<AckResponse> => Promise.resolve({ ok: true });
+
+function gameActions(): GameActions {
+  return {
+    start: vi.fn(ok),
+    advance: vi.fn(ok),
+    end: vi.fn(ok),
+    reset: vi.fn(ok),
+    sendInfo: vi.fn(ok),
+    distributeRoles: vi.fn(ok),
+    nominate: vi.fn(ok),
+    cancelNomination: vi.fn(ok),
+    startVote: vi.fn(ok),
+    setMultiplier: vi.fn(ok),
+    setHand: vi.fn(ok),
+    execute: vi.fn(ok),
+  };
+}
+
+const role = (id: string, team: ResolvedRole['team'], extra: Partial<ResolvedRole> = {}) =>
+  ({ id, name: id.toUpperCase(), team, ability: '', source: 'demo', ...extra }) as ResolvedRole;
+
+const roles = [
+  role('alpha', 'townsfolk', { special: [{ type: 'ability', name: 'ghost-votes' }] }),
+  role('beta', 'demon', { special: [{ type: 'vote', name: 'hidden' }] }),
+];
+
+function makeState(game: Partial<RoomState['game']> = {}): RoomState {
+  return {
+    code: 'ABC234',
+    storytellerId: 'st',
+    maxPlayers: 20,
+    participants: [
+      { id: 'st', name: 'Story', role: 'storyteller', connected: true },
+      { id: 'a', name: 'Alice', role: 'player', connected: true },
+      { id: 'b', name: 'Bob', role: 'player', connected: true },
+      { id: 'c', name: 'Cara', role: 'player', connected: true },
+    ],
+    setup: {
+      script: {
+        meta: { id: '_meta', name: 'Test Script' },
+        roles,
+        jinxes: [],
+        nightOrder: {
+          firstNight: [{ id: 'beta', name: 'BETA', kind: 'role', reminder: 'Wake the *Demon*' }],
+          otherNight: [],
+        },
+      },
+      seats: [
+        {
+          id: 's1',
+          playerId: 'a',
+          roleId: 'alpha',
+          alive: true,
+          ghostVoteUsed: false,
+          reminders: [],
+        },
+        {
+          id: 's2',
+          playerId: 'b',
+          roleId: 'beta',
+          alive: true,
+          ghostVoteUsed: false,
+          reminders: [],
+        },
+        { id: 's3', playerId: 'c', alive: false, ghostVoteUsed: false, reminders: [] },
+      ],
+      tokens: [],
+      distribution: null,
+    },
+    game: gameView(game),
+  };
+}
+
+const nomination = (overrides: Partial<NominationView> = {}): NominationView => ({
+  id: 'n1',
+  nominatorSeatId: 's1',
+  nomineeSeatId: 's2',
+  status: 'pending',
+  hidden: false,
+  order: [],
+  clockIndex: 0,
+  secondsPerSeat: 2,
+  hands: {},
+  multipliers: {},
+  ...overrides,
+});
+
+const day = (overrides: Partial<RoomState['game']> = {}) =>
+  makeState({ phase: 'day', nightNumber: 1, dayNumber: 1, voteThreshold: 1, ...overrides });
+
+describe('GamePanel', () => {
+  it('starts, advances and ends the game', async () => {
+    const actions = gameActions();
+    const restoreGhostVotes = vi.fn(ok);
+    const props = { actions: { game: actions, restoreGhostVotes }, onResult: vi.fn() };
+    const { rerender } = render(<GamePanel state={makeState()} {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start game' }));
+    await waitFor(() => expect(actions.start).toHaveBeenCalled());
+
+    rerender(<GamePanel state={makeState({ phase: 'night', nightNumber: 1 })} {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start day 1' }));
+    await waitFor(() => expect(actions.advance).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Return all ghost votes' }));
+    await waitFor(() => expect(restoreGhostVotes).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('Winner'), { target: { value: 'evil' } });
+    fireEvent.click(screen.getByRole('button', { name: 'End game' }));
+    await waitFor(() => expect(actions.end).toHaveBeenCalledWith('evil'));
+
+    rerender(<GamePanel state={makeState({ phase: 'ended', winner: 'evil' })} {...props} />);
+    expect(screen.getByText(/evil wins/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+    await waitFor(() => expect(actions.reset).toHaveBeenCalled());
+  });
+});
+
+describe('NightOrderPanel', () => {
+  it('lists the characters that wake tonight with their holders', () => {
+    render(<NightOrderPanel state={makeState({ phase: 'night', nightNumber: 1 })} />);
+    const panel = screen.getByRole('region', { name: 'Night order' });
+    expect(within(panel).getByText('BETA')).toBeTruthy();
+    expect(within(panel).getByText(/Bob/)).toBeTruthy();
+    const box = within(panel).getByRole('checkbox', { name: 'Done: BETA' });
+    fireEvent.click(box);
+    expect((box as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe('DayPanel', () => {
+  it('lets a player nominate as themselves', async () => {
+    const actions = gameActions();
+    render(<DayPanel state={day()} selfId="a" actions={actions} onResult={vi.fn()} />);
+    expect(screen.queryByLabelText('Nominator')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Nominee'), { target: { value: 's2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Nominate' }));
+    await waitFor(() => expect(actions.nominate).toHaveBeenCalledWith('s2', undefined));
+  });
+
+  it('tells dead players they cannot nominate', () => {
+    render(<DayPanel state={day()} selfId="c" actions={gameActions()} onResult={vi.fn()} />);
+    expect(screen.getByText('Dead players cannot nominate.')).toBeTruthy();
+  });
+
+  it('lets a player raise their hand on an open nomination', async () => {
+    const actions = gameActions();
+    const state = day({ nominations: [nomination()] });
+    render(<DayPanel state={state} selfId="c" actions={actions} onResult={vi.fn()} />);
+    expect(screen.getByText('Alice nominates Bob')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /ghost vote/ }));
+    await waitFor(() => expect(actions.setHand).toHaveBeenCalledWith(true));
+  });
+
+  it('shows the clock hand while voting', () => {
+    const state = day({
+      nominations: [
+        nomination({
+          status: 'voting',
+          order: ['s3', 's1', 's2'],
+          clockIndex: 1,
+          hands: { s3: true },
+          tally: 1,
+        }),
+      ],
+    });
+    render(<DayPanel state={state} selfId="c" actions={gameActions()} onResult={vi.fn()} />);
+    expect(screen.getByText(/Clock hand: Alice · 1 votes so far/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /You voted/ })).toHaveProperty('disabled', true);
+  });
+
+  it('lets the storyteller start a hidden vote and execute', async () => {
+    const actions = gameActions();
+    const state = day({ nominations: [nomination()], block: { seatId: 's2', votes: 2 } });
+    render(<DayPanel state={state} selfId="st" actions={actions} onResult={vi.fn()} />);
+    expect(screen.getByTestId('block').textContent).toBe('On the block: Bob (2 votes)');
+
+    const hidden = screen.getByRole('checkbox', { name: /Hidden vote \(suggested\)/ });
+    expect((hidden as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start vote' }));
+    await waitFor(() =>
+      expect(actions.startVote).toHaveBeenCalledWith('n1', { hidden: true, secondsPerSeat: 3 }),
+    );
+
+    const hands = screen.getByRole('list', { name: 'Hands' });
+    fireEvent.click(within(hands).getByRole('button', { name: /Cara/ }));
+    await waitFor(() => expect(actions.setHand).toHaveBeenCalledWith(true, 's3'));
+
+    expect((screen.getByLabelText('Execute') as HTMLSelectElement).value).toBe('s2');
+    fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
+    await waitFor(() => expect(actions.execute).toHaveBeenCalledWith('s2'));
+  });
+
+  it('shows the execution result', () => {
+    render(
+      <DayPanel
+        state={day({ execution: 's2' })}
+        selfId="a"
+        actions={gameActions()}
+        onResult={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('status').textContent).toBe('Bob was executed.');
+    expect(screen.queryByRole('button', { name: 'Nominate' })).toBeNull();
+  });
+});
+
+describe('InfoComposer and InfoInbox', () => {
+  it('sends a character with an alignment to a player', async () => {
+    const actions = gameActions();
+    render(
+      <InfoComposer
+        state={makeState({ phase: 'night', nightNumber: 1 })}
+        sendInfo={actions.sendInfo}
+        onResult={vi.fn()}
+      />,
+    );
+    const send = screen.getByRole('button', { name: 'Send' });
+    expect(send).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByLabelText('Recipient'), { target: { value: 'a' } });
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'role' } });
+    fireEvent.change(screen.getByLabelText('Add character'), { target: { value: 'beta' } });
+    fireEvent.change(screen.getByLabelText('Shown alignment'), { target: { value: 'evil' } });
+    fireEvent.click(send);
+    await waitFor(() =>
+      expect(actions.sendInfo).toHaveBeenCalledWith({
+        playerIds: ['a'],
+        kind: 'role',
+        roleIds: ['beta'],
+        alignment: 'evil',
+      }),
+    );
+  });
+
+  it('shows received messages newest first, including a grimoire', () => {
+    const state = makeState({
+      phase: 'night',
+      nightNumber: 2,
+      info: [
+        {
+          id: 'm1',
+          playerId: 'a',
+          sentAt: 1,
+          phase: 'night',
+          round: 1,
+          kind: 'text',
+          text: 'Hello there',
+          seatIds: ['s2'],
+        },
+        {
+          id: 'm2',
+          playerId: 'a',
+          sentAt: 2,
+          phase: 'night',
+          round: 2,
+          kind: 'grimoire',
+          grimoire: {
+            seats: [
+              {
+                id: 's2',
+                playerId: 'b',
+                roleId: 'beta',
+                alive: true,
+                ghostVoteUsed: false,
+                reminders: [],
+              },
+            ],
+            tokenIds: [],
+          },
+        },
+      ],
+    });
+    render(<InfoInbox state={state} />);
+    const items = within(screen.getByRole('region', { name: 'From the storyteller' })).getAllByRole(
+      'listitem',
+    );
+    expect(within(items[0]!).getByLabelText('Grimoire snapshot').textContent).toContain('BETA');
+    expect(items.at(-1)?.textContent).toContain('Hello there');
+    expect(items.at(-1)?.textContent).toContain('👉 Bob');
+  });
+});

@@ -1,4 +1,5 @@
 import type { ResolvedRole, RoomState, SeatView, SetupView } from '@townsquare/shared';
+import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
 import { Token, type TokenSize } from './Token.js';
 
 /** Characters on the script plus fabled / loric in play, by ID. */
@@ -27,8 +28,10 @@ function tokenSize(seats: number): TokenSize {
 
 /** Players around a circle with their (visible) tokens, life state and reminders. */
 export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: TownSquareProps) {
-  const { setup } = state;
+  const { setup, game } = state;
   const roles = roleIndex(setup);
+  const nomination = openNomination(game) ?? game.nominations[game.nominations.length - 1];
+  const pointer = clockSeat(nomination);
   const names = new Map(state.participants.map((p) => [p.id, p.name]));
   const count = setup.seats.length;
   const alive = setup.seats.filter((s) => s.alive).length;
@@ -38,6 +41,16 @@ export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: Town
     <section aria-label="Town square" className="w-full">
       <div className="relative mx-auto aspect-square w-full max-w-[40rem] rounded-full border border-slate-800 bg-slate-900/40">
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
+          {game.phase !== 'setup' && (
+            <p className="text-lg font-semibold text-indigo-200" data-testid="phase">
+              {phaseLabel(game)}
+            </p>
+          )}
+          {game.phase === 'ended' && (
+            <p className="text-base font-semibold text-amber-200" role="status">
+              {winnerLabel(game.winner)}
+            </p>
+          )}
           {setup.script && (
             <p className="max-w-[50%] truncate font-semibold text-slate-200">
               {setup.script.meta.name}
@@ -65,6 +78,17 @@ export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: Town
                 seat={seat}
                 name={names.get(seat.playerId) ?? 'Unknown'}
                 role={seat.roleId ? roles.get(seat.roleId) : undefined}
+                revealedRole={seat.revealedRoleId ? roles.get(seat.revealedRoleId) : undefined}
+                vote={
+                  nomination && game.phase === 'day'
+                    ? {
+                        raised: nomination.hands[seat.id] ?? false,
+                        pointer: pointer === seat.id,
+                        nominee: nomination.nomineeSeatId === seat.id,
+                        nominator: nomination.nominatorSeatId === seat.id,
+                      }
+                    : undefined
+                }
                 roles={roles}
                 angle={angle}
                 size={size}
@@ -80,10 +104,19 @@ export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: Town
   );
 }
 
+interface SeatVote {
+  raised: boolean;
+  pointer: boolean;
+  nominee: boolean;
+  nominator: boolean;
+}
+
 function Seat({
   seat,
   name,
   role,
+  revealedRole,
+  vote,
   roles,
   angle,
   size,
@@ -94,6 +127,9 @@ function Seat({
   seat: SeatView;
   name: string;
   role: ResolvedRole | undefined;
+  /** End-of-game reveal: the character this seat really was (e.g. `Is the Clone`). */
+  revealedRole: ResolvedRole | undefined;
+  vote: SeatVote | undefined;
   roles: Map<string, ResolvedRole>;
   angle: number;
   size: TokenSize;
@@ -105,12 +141,37 @@ function Seat({
     left: `${50 + radius * Math.cos(angle + angleOffset)}%`,
     top: `${50 + radius * Math.sin(angle + angleOffset)}%`,
   });
-  const label = [name, role?.name, seat.alive ? undefined : 'dead'].filter(Boolean).join(', ');
+  const shown = revealedRole ?? role;
+  const label = [
+    name,
+    shown?.name,
+    revealedRole && role && `thought to be ${role.name}`,
+    seat.alive ? undefined : 'dead',
+    !seat.alive && !seat.ghostVoteUsed && 'ghost vote',
+    vote?.nominee && 'nominated',
+    vote?.raised && 'hand raised',
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   const content = (
     <>
       <span className="relative">
-        <Token role={role} alignment={seat.alignment} size={size} dead={!seat.alive} />
+        <span
+          className={`block rounded-full ${vote?.pointer ? 'ring-4 ring-amber-300' : vote?.nominee ? 'ring-2 ring-red-400' : ''}`}
+        >
+          <Token role={shown} alignment={seat.alignment} size={size} dead={!seat.alive} />
+        </span>
+        {vote?.raised && (
+          <span className="absolute -left-2 -top-2 text-lg" title="Hand raised" aria-hidden>
+            ✋
+          </span>
+        )}
+        {!seat.alive && !seat.ghostVoteUsed && (
+          <span className="absolute -bottom-1 -left-2" title="Ghost vote available" aria-hidden>
+            <Marker title="Ghost vote" className="bg-slate-500" letter="V" />
+          </span>
+        )}
         {!seat.alive && (
           <span className="absolute -right-1 -top-1 rounded-full bg-slate-950 px-1 text-xs text-slate-300">
             †
@@ -128,7 +189,14 @@ function Seat({
       >
         {name}
       </span>
-      {role && <span className="max-w-24 truncate text-[0.65rem] text-slate-400">{role.name}</span>}
+      {shown && (
+        <span className="max-w-24 truncate text-[0.65rem] text-slate-400">
+          {shown.name}
+          {revealedRole && role && ` (${role.name})`}
+        </span>
+      )}
+      {vote?.nominee && <span className="text-[0.6rem] uppercase text-red-300">Nominee</span>}
+      {vote?.nominator && <span className="text-[0.6rem] uppercase text-slate-400">Nominator</span>}
     </>
   );
 

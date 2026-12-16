@@ -270,11 +270,67 @@ describe('socket server', () => {
         id: seatId,
         playerId: sessions[0]!.playerId,
         alive: false,
+        ghostVoteUsed: false,
         reminders: [],
       });
       expect(
         await emit(stSocket, 'grimoire:addReminder', { seatId, roleId: null, text: '' }),
       ).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
+    });
+
+    it('runs a game with private info and a live vote', async () => {
+      const { stSocket, sessions, sockets, state } = await seatedRoom(['Alice', 'Bob']);
+      const [alice, bob] = sockets as [ClientSocket, ClientSocket];
+      const [a, b] = state.setup.seats.map((s) => s.id) as [string, string];
+      const script = ['lanternbearer', 'nightmaw'];
+      expect(await emit(stSocket, 'setup:loadScript', { script })).toEqual({ ok: true });
+      expect(await emit(alice, 'game:start')).toMatchObject({ error: { code: 'FORBIDDEN' } });
+      expect(await emit(stSocket, 'game:start')).toMatchObject({ error: { code: 'SETUP_FAILED' } });
+      await emit(stSocket, 'setup:assignRole', { seatId: a, roleId: 'lanternbearer' });
+      await emit(stSocket, 'setup:assignRole', { seatId: b, roleId: 'nightmaw' });
+      expect(await emit(stSocket, 'game:start')).toEqual({ ok: true });
+      expect(await emit(stSocket, 'setup:loadScript', { script })).toMatchObject({
+        error: { code: 'INVALID_PHASE' },
+      });
+
+      const info = nextState(alice, (s) => s.game.info.length > 0);
+      const bobState = nextState(bob, (s) => s.game.phase === 'night');
+      expect(
+        await emit(stSocket, 'info:send', {
+          playerIds: [sessions[0]!.playerId],
+          kind: 'text',
+          text: 'Psst',
+        }),
+      ).toEqual({ ok: true });
+      expect((await info).game.info).toMatchObject([{ text: 'Psst' }]);
+      expect((await bobState).game.info).toEqual([]);
+
+      expect(await emit(stSocket, 'game:advance')).toEqual({ ok: true });
+      const nominated = nextState(stSocket, (s) => s.game.nominations.length === 1);
+      expect(await emit(alice, 'nomination:create', { nomineeSeatId: b })).toEqual({ ok: true });
+      const nominationId = (await nominated).game.nominations[0]!.id;
+      expect(await emit(alice, 'vote:start', { nominationId })).toMatchObject({
+        error: { code: 'FORBIDDEN' },
+      });
+      expect(await emit(alice, 'vote:setHand', { raised: true })).toEqual({ ok: true });
+      expect(await emit(bob, 'vote:setHand', { seatId: a, raised: false })).toMatchObject({
+        error: { code: 'FORBIDDEN' },
+      });
+
+      const closed = nextState(bob, (s) => s.game.nominations[0]?.status === 'closed');
+      expect(await emit(stSocket, 'vote:start', { nominationId, secondsPerSeat: 0.5 })).toEqual({
+        ok: true,
+      });
+      expect((await closed).game).toMatchObject({
+        nominations: [{ tally: 1 }],
+        block: { seatId: b, votes: 1 },
+      });
+
+      const ended = nextState(bob, (s) => s.game.phase === 'ended');
+      expect(await emit(stSocket, 'game:end', { winner: 'good' })).toEqual({ ok: true });
+      const final = await ended;
+      expect(final.game.winner).toBe('good');
+      expect(final.setup.seats.map((s) => s.roleId)).toEqual(['lanternbearer', 'nightmaw']);
     });
 
     it('exports the loaded script through the ack', async () => {

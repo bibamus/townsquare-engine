@@ -10,6 +10,7 @@ import {
   type SetupTable,
 } from '@townsquare/shared';
 import { AppError } from '../errors.js';
+import { GameFlow, type Actor, type Scheduler } from '../game/game-flow.js';
 import { GameSetup, type RandomInt } from '../game/game-setup.js';
 
 interface PlayerRecord {
@@ -28,6 +29,7 @@ interface RoomRecord {
   /** Insertion order is join order. */
   players: Map<string, PlayerRecord>;
   setup: GameSetup;
+  game: GameFlow;
 }
 
 export interface SessionRef {
@@ -48,6 +50,8 @@ export interface RoomManagerOptions {
   catalog?: () => RoleCatalog;
   setupTable?: SetupTable;
   randomInt?: RandomInt;
+  /** Timer for the voting clock hand (injectable for tests). */
+  scheduler?: Scheduler;
 }
 
 const EMPTY_CATALOG = new RoleCatalog([]);
@@ -56,6 +60,7 @@ const EMPTY_CATALOG = new RoleCatalog([]);
 export class RoomManager {
   private readonly rooms = new Map<string, RoomRecord>();
   private readonly sessions = new Map<string, SessionRef>();
+  private changeListener: ((roomCode: string) => void) | undefined;
 
   constructor(private readonly options: RoomManagerOptions) {}
 
@@ -66,18 +71,29 @@ export class RoomManager {
   createRoom(storytellerName: string): SessionInfo {
     const code = this.generateRoomCode();
     const storyteller = this.createPlayer(storytellerName, 'storyteller');
+    const setup = new GameSetup({
+      catalog: this.options.catalog ?? (() => EMPTY_CATALOG),
+      setupTable: this.options.setupTable ?? { rows: [] },
+      randomInt: this.options.randomInt,
+    });
     this.rooms.set(code, {
       code,
       storytellerId: storyteller.id,
       createdAt: Date.now(),
       players: new Map([[storyteller.id, storyteller]]),
-      setup: new GameSetup({
-        catalog: this.options.catalog ?? (() => EMPTY_CATALOG),
-        setupTable: this.options.setupTable ?? { rows: [] },
-        randomInt: this.options.randomInt,
+      setup,
+      game: new GameFlow({
+        setup,
+        scheduler: this.options.scheduler,
+        onChange: () => this.changeListener?.(code),
       }),
     });
     return this.registerSession(code, storyteller);
+  }
+
+  /** Called when a room changes on its own (e.g. the voting clock hand moves). */
+  onRoomChange(listener: (roomCode: string) => void): void {
+    this.changeListener = listener;
   }
 
   joinRoom(roomCode: string, name: string): SessionInfo {
@@ -109,6 +125,7 @@ export class RoomManager {
   /** Room state as seen by `viewerId` (hidden information is filtered per viewer). */
   getState(roomCode: string, viewerId: string): RoomState {
     const room = this.requireRoom(roomCode);
+    const isStoryteller = viewerId === room.storytellerId;
     return {
       code: room.code,
       storytellerId: room.storytellerId,
@@ -119,7 +136,10 @@ export class RoomManager {
         role: p.role,
         connected: p.connections > 0,
       })),
-      setup: room.setup.view(viewerId, viewerId === room.storytellerId),
+      setup: room.setup.view(viewerId, isStoryteller, {
+        reveal: room.game.currentPhase === 'ended',
+      }),
+      game: room.game.view(viewerId, isStoryteller),
     };
   }
 
@@ -130,11 +150,37 @@ export class RoomManager {
 
   /** The room's game setup; only the storyteller may change it. */
   setupFor(roomCode: string, actorId: string): GameSetup {
+    return this.requireStoryteller(roomCode, actorId).setup;
+  }
+
+  /** Like {@link setupFor}, but only before the game has started. */
+  preGameSetupFor(roomCode: string, actorId: string): GameSetup {
+    const room = this.requireStoryteller(roomCode, actorId);
+    room.game.requireSetupPhase();
+    return room.setup;
+  }
+
+  /** The room's game flow, for storyteller-only actions. */
+  gameFor(roomCode: string, actorId: string): GameFlow {
+    return this.requireStoryteller(roomCode, actorId).game;
+  }
+
+  /** The room's game flow and the acting participant, for actions open to players. */
+  gameAs(roomCode: string, actorId: string): { game: GameFlow; actor: Actor } {
+    const room = this.requireRoom(roomCode);
+    this.requirePlayer(roomCode, actorId);
+    return {
+      game: room.game,
+      actor: { playerId: actorId, isStoryteller: room.storytellerId === actorId },
+    };
+  }
+
+  private requireStoryteller(roomCode: string, actorId: string): RoomRecord {
     const room = this.requireRoom(roomCode);
     if (room.storytellerId !== actorId) {
       throw new AppError('FORBIDDEN', 'Only the storyteller can do this');
     }
-    return room.setup;
+    return room;
   }
 
   resolveSession(sessionToken: string): SessionRef | undefined {
@@ -183,6 +229,7 @@ export class RoomManager {
     for (const player of room.players.values()) {
       this.sessions.delete(player.sessionToken);
     }
+    room.game.dispose();
     this.rooms.delete(roomCode);
   }
 

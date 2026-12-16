@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { GameView } from './game.js';
 import type { ReminderToken } from './grimoire.js';
 import type {
   Alignment,
@@ -68,6 +69,7 @@ export interface RoomState {
   /** In join order; the storyteller is always first. */
   participants: Participant[];
   setup: SetupView;
+  game: GameView;
 }
 
 /** Public part of a loaded script (the character sheet is visible to everyone). */
@@ -83,10 +85,17 @@ export interface SeatView {
   playerId: string;
   /**
    * Only present for the viewer's own seat, for travellers, or for every seat when viewed
-   * by the storyteller.
+   * by the storyteller (and for everyone once the game has ended).
    */
   roleId?: string;
+  /**
+   * At the end-of-game reveal: the character shown instead of `roleId` because a
+   * `reveal`/`replace-character` reminder sits on this seat (e.g. "Is the Clone").
+   */
+  revealedRoleId?: string;
   alive: boolean;
+  /** Dead players have one ghost vote; `true` once it is spent. */
+  ghostVoteUsed: boolean;
   /**
    * Alignment set by the storyteller (e.g. an evil townsfolk or a traveller's alignment).
    * Absent means the team's default. Only visible to the storyteller and the seat owner.
@@ -158,6 +167,8 @@ export type ErrorCode =
   | 'ROLE_NOT_FOUND'
   | 'SEAT_NOT_FOUND'
   | 'SETUP_FAILED'
+  | 'INVALID_PHASE'
+  | 'NOT_ALLOWED'
   | 'INTERNAL_ERROR';
 
 export interface ErrorBody {

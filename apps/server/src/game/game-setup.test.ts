@@ -211,11 +211,18 @@ describe('GameSetup', () => {
 
     const own = setup.view(ids[0]!, false).seats;
     expect(own[0]).toMatchObject({ roleId: 't1', alive: false, alignment: 'evil' });
-    expect(own[1]).toEqual({ id: b, playerId: ids[1], alive: true, reminders: [] });
+    expect(own[1]).toEqual({
+      id: b,
+      playerId: ids[1],
+      alive: true,
+      ghostVoteUsed: false,
+      reminders: [],
+    });
     expect(setup.view(ids[1]!, false).seats[0]).toEqual({
       id: a,
       playerId: ids[0],
       alive: false,
+      ghostVoteUsed: false,
       reminders: [],
     });
 

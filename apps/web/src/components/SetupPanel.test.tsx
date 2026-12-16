@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedRole, RoleCatalogResponse, RoomState } from '@townsquare/shared';
 import type { SetupActions } from '../lib/useRoomConnection.js';
+import { gameView } from '../test/fixtures.js';
 import { MyCharacter, ScriptSheet } from './ScriptSheet.js';
 import { SetupPanel } from './SetupPanel.js';
 
@@ -43,8 +44,15 @@ const state: RoomState = {
       },
     },
     seats: [
-      { id: 's1', playerId: 'a', roleId: 'alpha', alive: true, reminders: [] },
-      { id: 's2', playerId: 'b', alive: true, reminders: [] },
+      {
+        id: 's1',
+        playerId: 'a',
+        roleId: 'alpha',
+        alive: true,
+        ghostVoteUsed: false,
+        reminders: [],
+      },
+      { id: 's2', playerId: 'b', alive: true, ghostVoteUsed: false, reminders: [] },
     ],
     tokens: [],
     distribution: null,
@@ -54,6 +62,7 @@ const state: RoomState = {
       roomLibrary: null,
     },
   },
+  game: gameView(),
 };
 
 const catalog: RoleCatalogResponse = {

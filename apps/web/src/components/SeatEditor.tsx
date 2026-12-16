@@ -163,6 +163,17 @@ export function SeatEditor({ state, seatId, actions, onResult }: SeatEditorProps
             {status === 'drunk' ? 'Drunk' : 'Poisoned'}
           </label>
         ))}
+        {!seat.alive && (
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={seat.ghostVoteUsed}
+              disabled={busy}
+              onChange={(e) => void run(() => grimoire.setGhostVote(seat.id, e.target.checked))}
+            />
+            Ghost vote used
+          </label>
+        )}
       </div>
 
       <div className="flex flex-col gap-2">

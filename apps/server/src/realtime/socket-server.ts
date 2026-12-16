@@ -4,17 +4,26 @@ import {
   INVALID_SESSION_ERROR,
   addReminderPayloadSchema,
   assignRolePayloadSchema,
+  endGamePayloadSchema,
+  executePayloadSchema,
   exportScriptPayloadSchema,
   kickPayloadSchema,
   loadEditionPayloadSchema,
   loadScriptPayloadSchema,
+  nominatePayloadSchema,
+  nominationIdPayloadSchema,
   removeReminderPayloadSchema,
   reorderSeatsPayloadSchema,
   roomLibraryPayloadSchema,
+  sendInfoPayloadSchema,
   setAlignmentPayloadSchema,
   setAlivePayloadSchema,
+  setGhostVotePayloadSchema,
+  setHandPayloadSchema,
+  setMultiplierPayloadSchema,
   setStatusPayloadSchema,
   setTokensPayloadSchema,
+  startVotePayloadSchema,
   type Ack,
   type AckResponse,
   type ClientToServerEvents,
@@ -23,6 +32,7 @@ import {
 } from '@townsquare/shared';
 import type { z } from 'zod';
 import { AppError } from '../errors.js';
+import type { Actor, GameFlow } from '../game/game-flow.js';
 import type { GameSetup } from '../game/game-setup.js';
 import type { RoomManager, SessionRef } from '../rooms/room-manager.js';
 
@@ -98,6 +108,7 @@ export function attachSocketServer(
       io.to(playerChannel(playerId)).emit('room:state', rooms.getState(roomCode, playerId));
     }
   };
+  rooms.onRoomChange(broadcastState);
 
   const endSessions = (playerIds: string[], reason: SessionEndReason) => {
     for (const playerId of playerIds) {
@@ -151,19 +162,41 @@ export function attachSocketServer(
         broadcastState(roomCode);
       });
     };
+    /** Like {@link setupAction}, but only before the game has started. */
+    const preGameAction = (ack: Ack | undefined, action: (setup: GameSetup) => void) => {
+      handle(ack, () => {
+        action(rooms.preGameSetupFor(roomCode, playerId));
+        broadcastState(roomCode);
+      });
+    };
+    /** Storyteller-only game flow change. */
+    const gameAction = (ack: Ack | undefined, action: (game: GameFlow) => void) => {
+      handle(ack, () => {
+        action(rooms.gameFor(roomCode, playerId));
+        broadcastState(roomCode);
+      });
+    };
+    /** Game action open to players; the game checks what the actor may do. */
+    const playerAction = (ack: Ack | undefined, action: (game: GameFlow, actor: Actor) => void) => {
+      handle(ack, () => {
+        const { game, actor } = rooms.gameAs(roomCode, playerId);
+        action(game, actor);
+        broadcastState(roomCode);
+      });
+    };
 
     socket.on('setup:loadScript', (payload, ack) => {
-      setupAction(ack, (setup) =>
+      preGameAction(ack, (setup) =>
         setup.loadScript(parsePayload(loadScriptPayloadSchema, payload).script),
       );
     });
     socket.on('setup:loadEdition', (payload, ack) => {
-      setupAction(ack, (setup) =>
+      preGameAction(ack, (setup) =>
         setup.loadEdition(parsePayload(loadEditionPayloadSchema, payload).editionId),
       );
     });
     socket.on('setup:setRoomLibrary', (payload, ack) => {
-      setupAction(ack, (setup) =>
+      preGameAction(ack, (setup) =>
         setup.setRoomLibrary(parsePayload(roomLibraryPayloadSchema, payload).library ?? null),
       );
     });
@@ -179,7 +212,7 @@ export function attachSocketServer(
       });
     });
     socket.on('setup:randomize', (ack) => {
-      setupAction(ack, (setup) => setup.randomize());
+      preGameAction(ack, (setup) => setup.randomize());
     });
     socket.on('setup:setTokens', (payload, ack) => {
       setupAction(ack, (setup) =>
@@ -222,6 +255,64 @@ export function attachSocketServer(
         const { seatId, reminderId } = parsePayload(removeReminderPayloadSchema, payload);
         setup.removeReminder(seatId, reminderId);
       });
+    });
+    socket.on('grimoire:setGhostVote', (payload, ack) => {
+      setupAction(ack, (setup) => {
+        const { seatId, used } = parsePayload(setGhostVotePayloadSchema, payload);
+        setup.setGhostVote(seatId, used);
+      });
+    });
+    socket.on('grimoire:restoreGhostVotes', (ack) => {
+      setupAction(ack, (setup) => setup.restoreGhostVotes());
+    });
+
+    socket.on('game:start', (ack) => gameAction(ack, (game) => game.start()));
+    socket.on('game:advance', (ack) => gameAction(ack, (game) => game.advance()));
+    socket.on('game:end', (payload, ack) => {
+      gameAction(ack, (game) => game.end(parsePayload(endGamePayloadSchema, payload).winner));
+    });
+    socket.on('game:reset', (ack) => gameAction(ack, (game) => game.reset()));
+    socket.on('info:send', (payload, ack) => {
+      gameAction(ack, (game) => game.sendInfo(parsePayload(sendInfoPayloadSchema, payload)));
+    });
+    socket.on('info:distributeRoles', (ack) => {
+      gameAction(ack, (game) => game.distributeRoles());
+    });
+
+    socket.on('nomination:create', (payload, ack) => {
+      playerAction(ack, (game, actor) => {
+        const { nominatorSeatId, nomineeSeatId } = parsePayload(nominatePayloadSchema, payload);
+        game.nominate(actor, nominatorSeatId, nomineeSeatId);
+      });
+    });
+    socket.on('nomination:cancel', (payload, ack) => {
+      gameAction(ack, (game) =>
+        game.cancelNomination(parsePayload(nominationIdPayloadSchema, payload).nominationId),
+      );
+    });
+    socket.on('vote:start', (payload, ack) => {
+      gameAction(ack, (game) => {
+        const { nominationId, ...options } = parsePayload(startVotePayloadSchema, payload);
+        game.startVote(nominationId, options);
+      });
+    });
+    socket.on('vote:setMultiplier', (payload, ack) => {
+      gameAction(ack, (game) => {
+        const { nominationId, seatId, multiplier } = parsePayload(
+          setMultiplierPayloadSchema,
+          payload,
+        );
+        game.setMultiplier(nominationId, seatId, multiplier);
+      });
+    });
+    socket.on('vote:setHand', (payload, ack) => {
+      playerAction(ack, (game, actor) => {
+        const { seatId, raised } = parsePayload(setHandPayloadSchema, payload);
+        game.setHand(actor, seatId, raised);
+      });
+    });
+    socket.on('day:execute', (payload, ack) => {
+      gameAction(ack, (game) => game.execute(parsePayload(executePayloadSchema, payload).seatId));
     });
 
     socket.on('disconnect', () => {

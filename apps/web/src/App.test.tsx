@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RoomState, SessionInfo } from '@townsquare/shared';
 import { App } from './App.js';
+import { gameView } from './test/fixtures.js';
 
 const { sockets, FakeSocket } = vi.hoisted(() => {
   type Handler = (...args: unknown[]) => void;
@@ -54,6 +55,7 @@ const roomState: RoomState = {
     { id: 'p1', name: 'Alice', role: 'player', connected: true },
   ],
   setup: { script: null, seats: [], tokens: [], distribution: null },
+  game: gameView(),
 };
 
 const json = (body: unknown, status = 200) =>

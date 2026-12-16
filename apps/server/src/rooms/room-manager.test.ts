@@ -25,6 +25,15 @@ describe('RoomManager', () => {
         distribution: null,
         storyteller: { scriptWarnings: [], assignmentWarnings: [], roomLibrary: null },
       },
+      game: {
+        phase: 'setup',
+        nightNumber: 0,
+        dayNumber: 0,
+        nominations: [],
+        block: null,
+        voteThreshold: 0,
+        info: [],
+      },
     });
   });
 

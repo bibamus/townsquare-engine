@@ -8,6 +8,7 @@ import {
   type ClientToServerEvents,
   type ExportScriptPayload,
   type RoomState,
+  type SendInfoPayload,
   type ServerToClientEvents,
   type SetStatusPayload,
   type SessionEndReason,
@@ -27,6 +28,7 @@ export interface RoomConnection {
   kick: (playerId: string) => Promise<AckResponse>;
   setup: SetupActions;
   grimoire: GrimoireActions;
+  game: GameActions;
 }
 
 /** Storyteller-only setup actions. */
@@ -48,6 +50,27 @@ export interface GrimoireActions {
   setAlignment: (seatId: string, alignment: Alignment | null) => Promise<AckResponse>;
   addReminder: (seatId: string, roleId: string | null, text: string) => Promise<AckResponse>;
   removeReminder: (seatId: string, reminderId: string) => Promise<AckResponse>;
+  setGhostVote: (seatId: string, used: boolean) => Promise<AckResponse>;
+  restoreGhostVotes: () => Promise<AckResponse>;
+}
+
+/** Game flow actions; nominating and raising hands are open to players. */
+export interface GameActions {
+  start: () => Promise<AckResponse>;
+  advance: () => Promise<AckResponse>;
+  end: (winner: Alignment | null) => Promise<AckResponse>;
+  reset: () => Promise<AckResponse>;
+  sendInfo: (payload: SendInfoPayload) => Promise<AckResponse>;
+  distributeRoles: () => Promise<AckResponse>;
+  nominate: (nomineeSeatId: string, nominatorSeatId?: string) => Promise<AckResponse>;
+  cancelNomination: (nominationId: string) => Promise<AckResponse>;
+  startVote: (
+    nominationId: string,
+    options: { hidden?: boolean; secondsPerSeat?: number },
+  ) => Promise<AckResponse>;
+  setMultiplier: (nominationId: string, seatId: string, multiplier: number) => Promise<AckResponse>;
+  setHand: (raised: boolean, seatId?: string) => Promise<AckResponse>;
+  execute: (seatId: string | null) => Promise<AckResponse>;
 }
 
 const notConnected: Extract<AckResponse, { ok: false }> = {
@@ -150,9 +173,31 @@ export function useRoomConnection(
       addReminder: (seatId, roleId, text) => emit('grimoire:addReminder', { seatId, roleId, text }),
       removeReminder: (seatId, reminderId) =>
         emit('grimoire:removeReminder', { seatId, reminderId }),
+      setGhostVote: (seatId, used) => emit('grimoire:setGhostVote', { seatId, used }),
+      restoreGhostVotes: () => emit('grimoire:restoreGhostVotes'),
     }),
     [emit],
   );
 
-  return { status, state, endReason, leave, kick, setup, grimoire };
+  const game = useMemo<GameActions>(
+    () => ({
+      start: () => emit('game:start'),
+      advance: () => emit('game:advance'),
+      end: (winner) => emit('game:end', { winner }),
+      reset: () => emit('game:reset'),
+      sendInfo: (payload) => emit('info:send', payload),
+      distributeRoles: () => emit('info:distributeRoles'),
+      nominate: (nomineeSeatId, nominatorSeatId) =>
+        emit('nomination:create', { nomineeSeatId, nominatorSeatId }),
+      cancelNomination: (nominationId) => emit('nomination:cancel', { nominationId }),
+      startVote: (nominationId, options) => emit('vote:start', { nominationId, ...options }),
+      setMultiplier: (nominationId, seatId, multiplier) =>
+        emit('vote:setMultiplier', { nominationId, seatId, multiplier }),
+      setHand: (raised, seatId) => emit('vote:setHand', { raised, seatId }),
+      execute: (seatId) => emit('day:execute', { seatId }),
+    }),
+    [emit],
+  );
+
+  return { status, state, endReason, leave, kick, setup, grimoire, game };
 }

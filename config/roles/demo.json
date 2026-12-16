@@ -153,8 +153,11 @@
       "team": "outsider",
       "edition": "lanternvale",
       "ability": "You think you are a Townsfolk, but you are not. Your ability malfunctions.",
-      "special": [{ "type": "selection", "name": "bag-disabled" }],
-      "reminders": ["Is the Cursed Heir"]
+      "special": [
+        { "type": "selection", "name": "bag-disabled" },
+        { "type": "reveal", "name": "replace-character" }
+      ],
+      "remindersGlobal": ["Is the Cursed Heir"]
     },
     {
       "id": "whisperer",

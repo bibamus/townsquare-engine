@@ -7,6 +7,9 @@ import {
   type RoomSummary,
   type SessionInfo,
 } from '@townsquare/shared';
+import { DayPanel } from '../components/DayPanel.js';
+import { GamePanel, NightOrderPanel } from '../components/GamePanel.js';
+import { InfoComposer, InfoInbox } from '../components/InfoPanel.js';
 import { LobbyView } from '../components/LobbyView.js';
 import { MyCharacter, RoleLine, ScriptSheet } from '../components/ScriptSheet.js';
 import { SeatEditor } from '../components/SeatEditor.js';
@@ -166,6 +169,18 @@ function RoomSetup({
             }
           />
           <div className="flex flex-col gap-4">
+            {isStoryteller && (
+              <GamePanel
+                state={state}
+                actions={{
+                  game: connection.game,
+                  restoreGhostVotes: connection.grimoire.restoreGhostVotes,
+                }}
+                onResult={onResult}
+              />
+            )}
+            {isStoryteller && <NightOrderPanel state={state} />}
+            <DayPanel state={state} selfId={selfId} actions={connection.game} onResult={onResult} />
             {isStoryteller ? (
               selected ? (
                 <SeatEditor
@@ -191,6 +206,11 @@ function RoomSetup({
                 />
               )
             )}
+            {isStoryteller ? (
+              <InfoComposer state={state} sendInfo={connection.game.sendInfo} onResult={onResult} />
+            ) : (
+              <InfoInbox state={state} />
+            )}
             {setup.tokens.length > 0 && (
               <section
                 className="rounded-xl border border-slate-800 bg-slate-900/60 p-4"
@@ -207,7 +227,9 @@ function RoomSetup({
           </div>
         </div>
       )}
-      {isStoryteller && <SetupPanel state={state} actions={connection.setup} onResult={onResult} />}
+      {isStoryteller && state.game.phase === 'setup' && (
+        <SetupPanel state={state} actions={connection.setup} onResult={onResult} />
+      )}
       {setup.script ? (
         <ScriptSheet script={setup.script} />
       ) : (
