@@ -486,21 +486,10 @@ interface VoiceState {
 - [x] `docker compose up` works end-to-end; write `docs/self-hosting.md`
       (domain, ports, firewall, TURN notes)
 
-### Milestone 8 — Testing & PoC demo (≈2–3 days)
-- [ ] Unit tests: state machine, voting logic, visibility filter, voice permission
-      rules (who may get a token for which channel)
-- [ ] Compatibility test suite: fixture scripts exported from the Script Tool / botc.app
-      (ID-only, `_meta` with night order, full homebrew, travellers/fabled/loric, jinxes,
-      specials, legacy IDs) → parse, resolve, export, re-validate against official schema
-- [ ] Guard test: no character IDs/names in source code (lint rule / grep in CI)
-- [x] Multi-client integration tests (`pnpm test:integration`, `apps/server/test/integration`):
-      a real server with Socket.IO clients for 1 storyteller + 5–6 players plays full games
-      (good and evil wins, reconnects, permissions), checking every player view for leaks
-- [ ] Playwright E2E: 1 storyteller + 5 players complete a game (fake media devices
-      via `--use-fake-device-for-media-stream`)
-- [ ] Voice load test: ~20 participants in one game (headless Chromium clients with
-      fake audio via Playwright; measure server CPU and latency)
+### Milestone 8 — PoC demo
 - [ ] Playtest with real people, collect feedback
+
+Automated testing has moved to a future feature: [features/automated-testing.md](features/automated-testing.md).
 
 **Total estimate: ~5–6 weeks for one developer.**
 
@@ -516,6 +505,10 @@ interface VoiceState {
 6. Persistence: store game state/events in SQLite (Postgres optional, `DATABASE_URL`)
    and restore running games on restart
 7. Scaling: Redis pub/sub adapter, multiple server instances
+
+Detailed future features live in [`docs/features/`](features/):
+[automated testing](features/automated-testing.md), [UI/UX](features/ui-ux.md),
+[video](features/video.md), [authentication and accounts](features/auth.md).
 
 ---
 

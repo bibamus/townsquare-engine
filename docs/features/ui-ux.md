@@ -1,0 +1,72 @@
+# UI/UX
+
+Status: future feature (post-MVP roadmap item 5, plus storyteller tooling from item 4).
+
+Make the client pleasant to use for a full evening of play, on desktop and mobile, for both
+players and the storyteller.
+
+## Current state
+
+- React + Tailwind, single dark theme, generic token visuals.
+- Room page: town square on the left, one long sidebar on the right that stacks every panel
+  (game controls, night order, day/voting, voice, chat, seat editor, info, in play), script
+  sheet below. On small screens everything collapses into one long column.
+- Responsive only at a basic level; no sounds, notifications or onboarding.
+
+## Planned
+
+### Layout
+
+- [ ] Game-first layout: the town square takes the main area; panels move into tabs or
+      collapsible sections (e.g. _Game_, _Voice_, _Chat_, _Script_) instead of one long
+      sidebar
+- [ ] Phase-aware UI: show what matters now (night order at night, nominations and the vote
+      during the day, setup only in setup) and hide the rest
+- [ ] Voting overlay on the town square (clock hand, raised hands, tally) instead of a
+      separate panel
+- [ ] Unread badges for chat, whispers and private info
+
+### Mobile
+
+- [ ] Portrait layout: town square on top, bottom sheet / tab bar for panels
+- [ ] Touch-friendly token and hand-raise targets; push-to-talk as a large hold button
+- [ ] Keep the screen awake during a game (Screen Wake Lock API) where supported
+
+### Storyteller tools
+
+- [ ] Night walkthrough: step through the night order, highlight the current seat, open the
+      matching info composer and 1:1 voice channel in one click
+- [ ] Quick actions on tokens (kill/revive, reminders, drunk/poisoned) via context menu or
+      long press instead of the seat editor only
+- [ ] Drag and drop to reorder seats and place reminder tokens
+- [ ] Keyboard shortcuts for frequent actions (next phase, open vote, mute all)
+
+### Players
+
+- [ ] Onboarding: join flow with mic check and device picker before entering the room
+- [ ] Short in-app help for nominating, voting and whispering
+- [ ] Optional sounds and browser notifications (nominated, private info received, vote
+      reaches you, whisper invite)
+
+### Accessibility
+
+- [ ] Full keyboard navigation of the town square and grimoire
+- [ ] Screen reader labels for seats, tokens and vote state; announce phase changes
+- [ ] Colour-independent team/alignment markers, WCAG AA contrast, `prefers-reduced-motion`
+
+### Look and feel
+
+- [ ] Themes (dark/light, high contrast)
+- [ ] i18n of the UI (role texts come from scripts/role libraries and stay untranslated)
+- [ ] Custom token art from role library `image` fields and operator-provided theme assets
+
+## Constraints
+
+- No official artwork, logos or branding (see the legal section of the
+  [MVP plan](../mvp-plan.md)); everything shipped must be original or permissively licensed.
+- No role-specific UI: anything role-dependent must come from script/role library data.
+
+## Open questions
+
+- Component library (e.g. Radix primitives, MIT) or keep hand-rolled Tailwind components?
+- Which device should be the design baseline: phone portrait or desktop?
