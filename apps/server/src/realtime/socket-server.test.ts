@@ -124,7 +124,7 @@ describe('socket server', () => {
     stSocket.disconnect();
     // Give the server time to process the disconnect.
     await new Promise((r) => setTimeout(r, 50));
-    expect(app.rooms.getState(st.roomCode).participants[0]?.connected).toBe(true);
+    expect(app.rooms.getState(st.roomCode, st.playerId).participants[0]?.connected).toBe(true);
   });
 
   it('lets a player leave and invalidates their token', async () => {
@@ -181,5 +181,81 @@ describe('socket server', () => {
     expect(await bobEnded).toEqual({ reason: 'kicked' });
     await bobDisconnected;
     expect((await update).participants.map((p) => p.name)).toEqual(['Story', 'Alice']);
+  });
+
+  describe('game setup', () => {
+    const emit = <T = undefined>(socket: ClientSocket, event: string, ...args: unknown[]) =>
+      new Promise<AckResponse<T>>((resolve) =>
+        (socket.emit as (...a: unknown[]) => void)(event, ...args, resolve),
+      );
+
+    async function seatedRoom(players: string[]) {
+      const st = await createRoom();
+      const sessions = [];
+      for (const name of players) sessions.push(await joinRoom(st.roomCode, name));
+      const stSocket = connect(st.sessionToken);
+      const sockets = sessions.map((s) => connect(s.sessionToken));
+      await nextState(stSocket, (s) => connectedNames(s).length === players.length + 1);
+      return { st, stSocket, sessions, sockets };
+    }
+
+    it('lets only the storyteller change the setup', async () => {
+      const { sockets } = await seatedRoom(['Alice']);
+      const alice = sockets[0]!;
+      for (const [event, payload] of [
+        ['setup:loadEdition', { editionId: 'lanternvale' }],
+        ['setup:setTokens', { roleIds: [] }],
+        ['setup:exportScript', {}],
+      ] as const) {
+        expect(await emit(alice, event, payload)).toMatchObject({
+          ok: false,
+          error: { code: 'FORBIDDEN' },
+        });
+      }
+      expect(await emit(alice, 'setup:randomize')).toMatchObject({
+        ok: false,
+        error: { code: 'FORBIDDEN' },
+      });
+    });
+
+    it('never sends other players their characters', async () => {
+      const names = ['Alice', 'Bob', 'Carol', 'Dave', 'Erin'];
+      const { stSocket, sessions, sockets } = await seatedRoom(names);
+
+      const loaded = nextState(sockets[0]!, (s) => s.setup.script !== null);
+      expect(await emit(stSocket, 'setup:loadEdition', { editionId: 'lanternvale' })).toEqual({
+        ok: true,
+      });
+      const aliceState = await loaded;
+      expect(aliceState.setup.script?.meta.name).toBe('Lanternvale (demo)');
+      expect(aliceState.setup.storyteller).toBeUndefined();
+
+      const stAssigned = nextState(stSocket, (s) => s.setup.seats.every((seat) => seat.roleId));
+      const playerStates = sockets.map((socket) =>
+        nextState(socket, (s) => s.setup.seats.some((seat) => seat.roleId)),
+      );
+      expect(await emit(stSocket, 'setup:randomize')).toEqual({ ok: true });
+      const st = await stAssigned;
+      expect(st.setup.seats).toHaveLength(5);
+      expect(st.setup.storyteller?.assignmentWarnings).toEqual([]);
+
+      const states = await Promise.all(playerStates);
+      states.forEach((state, i) => {
+        const visible = state.setup.seats.filter((seat) => seat.roleId);
+        expect(visible).toHaveLength(1);
+        expect(visible[0]?.playerId).toBe(sessions[i]!.playerId);
+      });
+    });
+
+    it('exports the loaded script through the ack', async () => {
+      const { stSocket } = await seatedRoom([]);
+      const script = [{ id: '_meta', name: 'Mini' }, 'lanternbearer', 'nightmaw'];
+      expect(await emit(stSocket, 'setup:loadScript', { script })).toEqual({ ok: true });
+      expect(await emit(stSocket, 'setup:exportScript', {})).toEqual({ ok: true, data: script });
+      expect(await emit(stSocket, 'setup:loadScript', { script: {} })).toMatchObject({
+        ok: false,
+        error: { code: 'INVALID_SCRIPT' },
+      });
+    });
   });
 });

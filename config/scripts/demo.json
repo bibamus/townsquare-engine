@@ -1,0 +1,29 @@
+[
+  {
+    "id": "_meta",
+    "name": "Lanternvale",
+    "author": "Townsquare Engine",
+    "bootlegger": ["The Bellfounder's bell can be rung by any player once the Bellfounder dies."]
+  },
+  "lanternbearer",
+  "beekeeper",
+  "bellfounder",
+  "herbwife",
+  "stargazer",
+  "ledgerkeeper",
+  "riverwarden",
+  "quillwright",
+  "hedgeknight",
+  "wellkeeper",
+  "sleepwalker",
+  "oathbreaker",
+  "cursedheir",
+  "whisperer",
+  "forger",
+  "smokeweaver",
+  "nightmaw",
+  "swarmling",
+  "peddler",
+  "oldoak",
+  "curfew"
+]

@@ -1,4 +1,15 @@
 import { z } from 'zod';
+import type {
+  LibraryJinx,
+  LibraryTier,
+  NightOrder,
+  NightOrderSpecial,
+  ResolvedRole,
+  ResolvedScript,
+  Role,
+  ScriptJinx,
+  TeamDistribution,
+} from './script/index.js';
 
 /** Unambiguous characters only (no 0/O, 1/I). */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -54,6 +65,66 @@ export interface RoomState {
   maxPlayers: number;
   /** In join order; the storyteller is always first. */
   participants: Participant[];
+  setup: SetupView;
+}
+
+/** Public part of a loaded script (the character sheet is visible to everyone). */
+export interface ScriptView {
+  meta: ResolvedScript['meta'];
+  roles: ResolvedRole[];
+  jinxes: ScriptJinx[];
+  nightOrder: NightOrder;
+}
+
+export interface SeatView {
+  id: string;
+  playerId: string;
+  /** Only present for the viewer's own seat, or for every seat when viewed by the storyteller. */
+  roleId?: string;
+}
+
+export interface LibraryInfo {
+  id: string;
+  name: string;
+  version?: string;
+  source: LibraryTier;
+  /** File name or URL the library was loaded from. */
+  origin?: string;
+  roleCount: number;
+  warnings: string[];
+}
+
+export interface StorytellerSetupView {
+  scriptWarnings: string[];
+  /** E.g. distribution mismatch, disallowed duplicates, unassigned seats. */
+  assignmentWarnings: string[];
+  roomLibrary: LibraryInfo | null;
+}
+
+export interface SetupView {
+  script: ScriptView | null;
+  /** Seating order around the town square. */
+  seats: SeatView[];
+  /** Fabled / loric characters in play (public grimoire tokens). */
+  tokens: ResolvedRole[];
+  /** Expected bag distribution for the current number of non-traveller seats. */
+  distribution: TeamDistribution | null;
+  /** Only sent to the storyteller. */
+  storyteller?: StorytellerSetupView;
+}
+
+export interface CatalogRoleView extends Role {
+  source: LibraryTier;
+  libraryId: string;
+}
+
+/** Response of `GET /api/roles`. */
+export interface RoleCatalogResponse {
+  libraries: LibraryInfo[];
+  roles: CatalogRoleView[];
+  editions: { id: string; name: string; libraryId: string; roles: string[] }[];
+  nightOrderSpecials: NightOrderSpecial[];
+  jinxes: LibraryJinx[];
 }
 
 export type ErrorCode =
@@ -65,6 +136,11 @@ export type ErrorCode =
   | 'FORBIDDEN'
   | 'PLAYER_NOT_FOUND'
   | 'NOT_FOUND'
+  | 'INVALID_SCRIPT'
+  | 'INVALID_LIBRARY'
+  | 'ROLE_NOT_FOUND'
+  | 'SEAT_NOT_FOUND'
+  | 'SETUP_FAILED'
   | 'INTERNAL_ERROR';
 
 export interface ErrorBody {

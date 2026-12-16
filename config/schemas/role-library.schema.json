@@ -1,0 +1,477 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "anyOf": [
+    {
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "imageBaseUrl": {
+          "type": "string"
+        },
+        "editions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "author": {
+                "type": "string"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "team": {
+                "type": "string",
+                "enum": [
+                  "townsfolk",
+                  "outsider",
+                  "minion",
+                  "demon",
+                  "traveller",
+                  "fabled",
+                  "loric",
+                  "traveler"
+                ]
+              },
+              "ability": {
+                "type": "string"
+              },
+              "image": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "edition": {
+                "type": "string"
+              },
+              "flavor": {
+                "type": "string"
+              },
+              "firstNight": {
+                "type": "number"
+              },
+              "firstNightReminder": {
+                "type": "string"
+              },
+              "otherNight": {
+                "type": "number"
+              },
+              "otherNightReminder": {
+                "type": "string"
+              },
+              "reminders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remindersGlobal": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "setup": {
+                "type": "boolean"
+              },
+              "jinxes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "reason"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "special": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "time": {
+                      "type": "string"
+                    },
+                    "global": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "name"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "team"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "nightOrderSpecials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "image": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "firstNight": {
+                "type": "number"
+              },
+              "firstNightReminder": {
+                "type": "string"
+              },
+              "otherNight": {
+                "type": "number"
+              },
+              "otherNightReminder": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "jinxes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "a": {
+                "type": "string"
+              },
+              "b": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "a",
+              "b",
+              "reason"
+            ],
+            "additionalProperties": {}
+          }
+        },
+        "aliases": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "roles"
+      ],
+      "additionalProperties": {}
+    },
+    {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "const": "_meta"
+              },
+              "name": {
+                "type": "string"
+              },
+              "author": {
+                "type": "string"
+              },
+              "logo": {
+                "type": "string"
+              },
+              "hideTitle": {
+                "type": "boolean"
+              },
+              "background": {
+                "type": "string"
+              },
+              "almanac": {
+                "type": "string"
+              },
+              "bootlegger": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "firstNight": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "otherNight": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": {}
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "team": {
+                "type": "string",
+                "enum": [
+                  "townsfolk",
+                  "outsider",
+                  "minion",
+                  "demon",
+                  "traveller",
+                  "fabled",
+                  "loric",
+                  "traveler"
+                ]
+              },
+              "ability": {
+                "type": "string"
+              },
+              "image": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              },
+              "edition": {
+                "type": "string"
+              },
+              "flavor": {
+                "type": "string"
+              },
+              "firstNight": {
+                "type": "number"
+              },
+              "firstNightReminder": {
+                "type": "string"
+              },
+              "otherNight": {
+                "type": "number"
+              },
+              "otherNightReminder": {
+                "type": "string"
+              },
+              "reminders": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "remindersGlobal": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "setup": {
+                "type": "boolean"
+              },
+              "jinxes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "reason"
+                  ],
+                  "additionalProperties": {}
+                }
+              },
+              "special": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    },
+                    "time": {
+                      "type": "string"
+                    },
+                    "global": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "name"
+                  ],
+                  "additionalProperties": {}
+                }
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "team"
+            ],
+            "additionalProperties": {}
+          }
+        ]
+      }
+    }
+  ],
+  "title": "Townsquare Engine role library",
+  "description": "A role library: either an object with metadata, roles, editions, night order specials, jinxes and aliases, or a plain array of characters in the botc.app script character format."
+}

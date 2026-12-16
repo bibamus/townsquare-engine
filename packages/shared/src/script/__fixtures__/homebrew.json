@@ -1,0 +1,76 @@
+[
+  {
+    "id": "_meta",
+    "name": "Homebrew Harbour",
+    "author": "Fixture Author",
+    "logo": "https://example.com/logo.png",
+    "almanac": "https://example.com/almanac",
+    "hideTitle": false,
+    "bootlegger": ["A custom bootlegger rule."]
+  },
+  {
+    "id": "harbourmaster",
+    "name": "Harbourmaster",
+    "team": "townsfolk",
+    "ability": "Each night, choose a ship.",
+    "image": ["https://example.com/hm.png", "https://example.com/hm-evil.png"],
+    "edition": "harbour",
+    "flavor": "Ships ahoy.",
+    "firstNight": 12,
+    "firstNightReminder": "The Harbourmaster chooses a ship.",
+    "otherNight": 12,
+    "otherNightReminder": "The Harbourmaster chooses a ship.",
+    "reminders": ["Docked"],
+    "remindersGlobal": ["Fog"],
+    "setup": false,
+    "special": [{ "type": "reminder", "name": "public" }]
+  },
+  {
+    "id": "stowaway",
+    "name": "Stowaway",
+    "team": "outsider",
+    "ability": "You are hidden. [+1 Outsider]",
+    "setup": true,
+    "special": [{ "type": "selection", "name": "bag-disabled" }]
+  },
+  {
+    "id": "kraken",
+    "name": "Kraken",
+    "team": "demon",
+    "ability": "Each night*, choose a player: they die.",
+    "otherNight": 30,
+    "otherNightReminder": "The Kraken chooses a player.",
+    "jinxes": [{ "id": "harbourmaster", "reason": "The Harbourmaster cannot choose the Kraken." }]
+  },
+  {
+    "id": "smuggler",
+    "name": "Smuggler",
+    "team": "minion",
+    "ability": "Your votes count three times.",
+    "special": [{ "type": "vote", "name": "multiplier", "value": "3" }]
+  },
+  {
+    "id": "deckhand",
+    "name": "Deckhand",
+    "team": "traveller",
+    "ability": "You may swap seats once.",
+    "image": [
+      "https://example.com/dh.png",
+      "https://example.com/dh-good.png",
+      "https://example.com/dh-evil.png"
+    ]
+  },
+  {
+    "id": "lighthouse",
+    "name": "Lighthouse",
+    "team": "fabled",
+    "ability": "The Storyteller may send a custom card.",
+    "special": [{ "type": "signal", "name": "card", "value": "The light shines on you." }]
+  },
+  {
+    "id": "tide",
+    "name": "Tide",
+    "team": "loric",
+    "ability": "Whispers end at sunset."
+  }
+]

@@ -1,0 +1,349 @@
+import { randomInt as cryptoRandomInt, randomUUID } from 'node:crypto';
+import {
+  BAG_TEAMS,
+  META_ID,
+  SEAT_TEAMS,
+  TOKEN_TEAMS,
+  exportScript,
+  hasSpecial,
+  lookupDistribution,
+  parseRoleLibrary,
+  resolveScript,
+  teamAlignment,
+  type BagTeam,
+  type LibraryInfo,
+  type LibraryLayer,
+  type ResolvedRole,
+  type ResolvedScript,
+  type RoleCatalog,
+  type SetupTable,
+  type SetupView,
+  type TeamDistribution,
+} from '@townsquare/shared';
+import { AppError } from '../errors.js';
+
+export type RandomInt = (maxExclusive: number) => number;
+
+export interface GameSetupOptions {
+  /** Returns the current operator/demo catalog (it may be reloaded at runtime). */
+  catalog: () => RoleCatalog;
+  setupTable: SetupTable;
+  randomInt?: RandomInt;
+}
+
+interface Seat {
+  id: string;
+  playerId: string;
+  roleId: string | undefined;
+}
+
+interface RoomLibrary {
+  layer: LibraryLayer;
+  info: LibraryInfo;
+}
+
+const isSelection = (role: ResolvedRole, name: string) => hasSpecial(role, 'selection', name);
+
+/** Script, seating and character assignment of a room before the game starts. */
+export class GameSetup {
+  private seats: Seat[] = [];
+  private rawScript: unknown[] | undefined;
+  private script: ResolvedScript | undefined;
+  private roomLibrary: RoomLibrary | undefined;
+  private tokenIds: string[] = [];
+  private readonly randomInt: RandomInt;
+
+  constructor(private readonly options: GameSetupOptions) {
+    this.randomInt = options.randomInt ?? ((max) => cryptoRandomInt(max));
+  }
+
+  private get catalog(): RoleCatalog {
+    return this.options.catalog().with(this.roomLibrary?.layer);
+  }
+
+  // -------------------------------------------------------------------------
+  // Seats
+  // -------------------------------------------------------------------------
+
+  addSeat(playerId: string): void {
+    if (this.seats.some((s) => s.playerId === playerId)) return;
+    this.seats.push({ id: randomUUID(), playerId, roleId: undefined });
+  }
+
+  removeSeat(playerId: string): void {
+    this.seats = this.seats.filter((s) => s.playerId !== playerId);
+  }
+
+  reorderSeats(seatIds: readonly string[]): void {
+    const byId = new Map(this.seats.map((s) => [s.id, s]));
+    if (seatIds.length !== byId.size || new Set(seatIds).size !== seatIds.length) {
+      throw new AppError('VALIDATION_ERROR', 'The seat order must list every seat exactly once');
+    }
+    this.seats = seatIds.map((id) => {
+      const seat = byId.get(id);
+      if (!seat) throw new AppError('SEAT_NOT_FOUND', `Unknown seat ${id}`);
+      return seat;
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Script & libraries
+  // -------------------------------------------------------------------------
+
+  loadScript(input: unknown): ResolvedScript {
+    const result = resolveScript(input, this.catalog);
+    if (!result.ok) {
+      throw new AppError('INVALID_SCRIPT', result.errors.slice(0, 10).join('\n'));
+    }
+    this.rawScript = input as unknown[];
+    this.applyScript(result.value);
+    return result.value;
+  }
+
+  loadEdition(editionId: string): ResolvedScript {
+    const edition = this.catalog.getEdition(editionId);
+    if (!edition) throw new AppError('NOT_FOUND', `Unknown edition "${editionId}"`);
+    const ids = edition.roles ?? [];
+    if (ids.length === 0) throw new AppError('INVALID_SCRIPT', 'This edition lists no characters');
+    return this.loadScript([{ id: META_ID, name: edition.name, author: edition.author }, ...ids]);
+  }
+
+  setRoomLibrary(input: unknown): void {
+    if (input === null) {
+      this.roomLibrary = undefined;
+    } else {
+      const result = parseRoleLibrary(input, { id: 'room', name: 'Room library' });
+      if (!result.ok) {
+        throw new AppError('INVALID_LIBRARY', result.errors.slice(0, 10).join('\n'));
+      }
+      const library = result.value;
+      this.roomLibrary = {
+        layer: { tier: 'room-library', library },
+        info: {
+          id: library.id,
+          name: library.name,
+          version: library.version,
+          source: 'room-library',
+          roleCount: library.roles.length,
+          warnings: result.warnings,
+        },
+      };
+    }
+    // Re-resolve so placeholders pick up (or lose) the new definitions.
+    if (this.rawScript) {
+      const result = resolveScript(this.rawScript, this.catalog);
+      if (result.ok) this.applyScript(result.value);
+    }
+  }
+
+  private applyScript(script: ResolvedScript): void {
+    this.script = script;
+    const onScript = new Set(script.roles.map((r) => r.id));
+    for (const seat of this.seats) {
+      if (seat.roleId && !onScript.has(seat.roleId)) seat.roleId = undefined;
+    }
+    this.tokenIds = this.tokenIds.filter((id) => this.findToken(id));
+  }
+
+  exportScript(options: { mode?: 'original' | 'full'; strict?: boolean }): unknown[] {
+    if (!this.script) throw new AppError('INVALID_SCRIPT', 'No script is loaded');
+    return exportScript(this.script, options);
+  }
+
+  // -------------------------------------------------------------------------
+  // Characters
+  // -------------------------------------------------------------------------
+
+  assignRole(seatId: string, roleId: string | null): void {
+    const seat = this.seats.find((s) => s.id === seatId);
+    if (!seat) throw new AppError('SEAT_NOT_FOUND', 'Seat not found');
+    if (roleId === null) {
+      seat.roleId = undefined;
+      return;
+    }
+    const role = this.findScriptRole(roleId);
+    if (!role || !SEAT_TEAMS.includes(role.team)) {
+      throw new AppError('ROLE_NOT_FOUND', 'This character is not on the script');
+    }
+    seat.roleId = role.id;
+  }
+
+  /** Fills every non-traveller seat from a randomly drawn bag that matches the setup table. */
+  randomize(): void {
+    if (!this.script) throw new AppError('SETUP_FAILED', 'Load a script first');
+    const seats = this.seats.filter((s) => this.seatTeam(s) !== 'traveller');
+    const distribution = lookupDistribution(this.options.setupTable, seats.length);
+    if (!distribution) {
+      throw new AppError('SETUP_FAILED', `No setup is defined for ${seats.length} players`);
+    }
+
+    const bag = this.drawBag(distribution);
+    this.shuffle(bag);
+    seats.forEach((seat, index) => {
+      seat.roleId = bag[index]?.id;
+    });
+  }
+
+  private drawBag(distribution: TeamDistribution): ResolvedRole[] {
+    const script = this.script!;
+    const candidates = (team: BagTeam) =>
+      script.roles.filter(
+        (r) => r.team === team && r.source !== 'placeholder' && !isSelection(r, 'bag-disabled'),
+      );
+
+    const picked = new Map<BagTeam, ResolvedRole[]>();
+    for (const team of BAG_TEAMS) {
+      const pool = candidates(team);
+      this.shuffle(pool);
+      picked.set(team, pool.slice(0, distribution[team]));
+    }
+
+    const all = [...picked.values()].flat();
+    const duplicates = {
+      good: all.some((r) => isSelection(r, 'good-duplicate')),
+      evil: all.some((r) => isSelection(r, 'evil-duplicate')),
+    };
+
+    for (const team of BAG_TEAMS) {
+      const roles = picked.get(team)!;
+      const missing = distribution[team] - roles.length;
+      if (missing <= 0) continue;
+      const alignment = teamAlignment(team);
+      const pool = candidates(team).filter(
+        (r) =>
+          isSelection(r, 'bag-duplicate') || (alignment !== undefined && duplicates[alignment]),
+      );
+      if (pool.length === 0) {
+        throw new AppError(
+          'SETUP_FAILED',
+          `The script has too few ${team} characters (needs ${distribution[team]})`,
+        );
+      }
+      for (let i = 0; i < missing; i++) roles.push(pool[this.randomInt(pool.length)]!);
+    }
+    return [...picked.values()].flat();
+  }
+
+  private shuffle<T>(items: T[]): void {
+    for (let i = items.length - 1; i > 0; i--) {
+      const j = this.randomInt(i + 1);
+      [items[i], items[j]] = [items[j]!, items[i]!];
+    }
+  }
+
+  setTokens(roleIds: readonly string[]): void {
+    const ids: string[] = [];
+    for (const roleId of roleIds) {
+      const role = this.findToken(roleId);
+      if (!role) throw new AppError('ROLE_NOT_FOUND', `"${roleId}" is not a fabled or loric`);
+      if (!ids.includes(role.id)) ids.push(role.id);
+    }
+    this.tokenIds = ids;
+  }
+
+  private findScriptRole(id: string): ResolvedRole | undefined {
+    const canonical = this.catalog.canonicalId(id);
+    return this.script?.roles.find((r) => r.id === canonical);
+  }
+
+  /** Fabled / loric from the script, or any from the role libraries. */
+  private findToken(id: string): ResolvedRole | undefined {
+    const fromScript = this.findScriptRole(id);
+    const role = fromScript ?? this.toResolved(this.catalog.get(id));
+    return role && TOKEN_TEAMS.includes(role.team) ? role : undefined;
+  }
+
+  private toResolved(entry: ReturnType<RoleCatalog['get']>): ResolvedRole | undefined {
+    return entry ? { ...entry.role, source: entry.source } : undefined;
+  }
+
+  private seatTeam(seat: Seat) {
+    return seat.roleId ? this.findScriptRole(seat.roleId)?.team : undefined;
+  }
+
+  // -------------------------------------------------------------------------
+  // View
+  // -------------------------------------------------------------------------
+
+  view(viewerId: string, isStoryteller: boolean): SetupView {
+    const script = this.script;
+    const nonTravellers = this.seats.filter((s) => this.seatTeam(s) !== 'traveller').length;
+    const distribution = lookupDistribution(this.options.setupTable, nonTravellers) ?? null;
+
+    const view: SetupView = {
+      script: script
+        ? {
+            meta: script.meta,
+            roles: script.roles,
+            jinxes: script.jinxes,
+            nightOrder: script.nightOrder,
+          }
+        : null,
+      seats: this.seats.map((seat) => {
+        const visible =
+          isStoryteller || seat.playerId === viewerId || this.seatTeam(seat) === 'traveller';
+        return visible && seat.roleId
+          ? { id: seat.id, playerId: seat.playerId, roleId: seat.roleId }
+          : { id: seat.id, playerId: seat.playerId };
+      }),
+      tokens: this.tokenIds.flatMap((id) => this.findToken(id) ?? []),
+      distribution,
+    };
+
+    if (isStoryteller) {
+      view.storyteller = {
+        scriptWarnings: script?.warnings ?? [],
+        assignmentWarnings: this.assignmentWarnings(distribution),
+        roomLibrary: this.roomLibrary?.info ?? null,
+      };
+    }
+    return view;
+  }
+
+  private assignmentWarnings(distribution: TeamDistribution | null): string[] {
+    if (!this.script) return [];
+    const warnings: string[] = [];
+    const roles = this.seats.flatMap((s) =>
+      s.roleId ? (this.findScriptRole(s.roleId) ?? []) : [],
+    );
+    const unassigned = this.seats.length - roles.length;
+    if (unassigned > 0) warnings.push(`${unassigned} seat(s) have no character`);
+    if (roles.length === 0) return warnings;
+
+    const nonTravellers = this.seats.length - roles.filter((r) => r.team === 'traveller').length;
+    if (!distribution) {
+      warnings.push(`No setup is defined for ${nonTravellers} players`);
+    } else if (unassigned === 0) {
+      const counts = { townsfolk: 0, outsider: 0, minion: 0, demon: 0 };
+      for (const role of roles) if (role.team in counts) counts[role.team as BagTeam] += 1;
+      const mismatch = BAG_TEAMS.filter((t) => counts[t] !== distribution[t]);
+      if (mismatch.length > 0) {
+        const hasSetup = roles.some((r) => r.setup);
+        warnings.push(
+          `Distribution differs from the setup table (${mismatch
+            .map((t) => `${t} ${counts[t]}/${distribution[t]}`)
+            .join(', ')})${hasSetup ? ' – a character in play modifies setup' : ''}`,
+        );
+      }
+    }
+
+    const seen = new Map<string, number>();
+    for (const role of roles) seen.set(role.id, (seen.get(role.id) ?? 0) + 1);
+    const goodDup = roles.some((r) => isSelection(r, 'good-duplicate'));
+    const evilDup = roles.some((r) => isSelection(r, 'evil-duplicate'));
+    for (const [id, count] of seen) {
+      if (count < 2) continue;
+      const role = roles.find((r) => r.id === id)!;
+      const alignment = teamAlignment(role.team);
+      const allowed =
+        isSelection(role, 'bag-duplicate') ||
+        (alignment === 'good' && goodDup) ||
+        (alignment === 'evil' && evilDup);
+      if (!allowed) warnings.push(`"${role.name}" is assigned ${count} times`);
+    }
+    for (const role of new Set(roles)) {
+      if (role.source === 'placeholder') warnings.push(`"${role.id}" is an unknown character`);
+    }
+    return warnings;
+  }
+}

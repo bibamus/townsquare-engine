@@ -116,8 +116,10 @@ A script is an **array** (5–201 items) where each item is one of:
 | Full (homebrew) character | `{ "id", "name", "team", "ability", "image", "edition", "flavor", "firstNight", "firstNightReminder", "otherNight", "otherNightReminder", "reminders", "remindersGlobal", "setup", "jinxes", "special" }` | Used as-is; missing optional fields filled from library if the ID exists there |
 
 Requirements:
-- Vendor the official schema into `packages/shared/schemas/` (pinned version + update
-  script) and validate uploads against it (Ajv), with friendly error messages.
+- The official schema has no license, so it is **not vendored**. Our Zod schemas are the
+  source of truth (friendly error messages); `pnpm schema:fetch` downloads the official
+  schema at a pinned commit into the git-ignored `.cache/` and an Ajv test checks that
+  fixtures and exports validate against it (CI runs it).
 - Support **all teams**: `townsfolk`, `outsider`, `minion`, `demon`, `traveller`,
   `fabled`, `loric`.
 - `image` may be a string or an array (regular / flipped alignment; travellers:
@@ -229,7 +231,7 @@ never choose a channel without a server-issued token.
 | Styling | Tailwind CSS | Quick UI iteration |
 | Real-time | **Socket.IO** (alt: plain `ws`) | Reconnect & rooms built in, self-hostable |
 | Server | Node.js + **Fastify** | Lightweight HTTP + WS |
-| Validation | **Zod** schemas in `packages/shared` (messages) + **Ajv** with the vendored official `script-schema.json` (scripts, role libraries) | Exact compatibility with botc.app's schema |
+| Validation | **Zod** schemas in `packages/shared` (messages) + **Ajv** (scripts, role libraries); Ajv test against the fetched official `script-schema.json` | Exact compatibility with botc.app's schema |
 | Persistence | **SQLite** (via Drizzle), Postgres optional | Zero-config self hosting |
 | Voice | **LiveKit** (self-hostable SFU, Apache-2.0) + `livekit-client` / `@livekit/components-react` + `livekit-server-sdk` | Open source, scales better than mesh WebRTC for 15–20 people, built-in TURN, server-side permission control |
 | Testing | Vitest (unit), Playwright (multi-client E2E) | |
@@ -387,22 +389,25 @@ interface VoiceState {
 - [x] Web: landing page (create/join), join-by-link, lobby with player list
 
 ### Milestone 2 — Scripts, role libraries & setup (≈5–6 days)
-- [ ] Vendor official `script-schema.json` (pinned) + `pnpm schema:update` script
-- [ ] Define `role-library.schema.json` (reuses the character definition from the
-      official schema) + `pnpm roles:validate`
-- [ ] Role library loader: bundled demo, `ROLE_LIBRARY_DIR`, `ROLE_LIBRARY_URLS`,
-      per-room upload; priority merge, aliases, ID normalisation, hot reload in dev
-- [ ] Script parser/resolver: strings, `{id}`, `_meta`, full characters; field-level
+- [x] Zod script schemas + `pnpm schema:fetch` (official schema at a pinned commit into
+      `.cache/`, no upstream license) + Ajv compatibility test
+- [x] `role-library.schema.json` generated from Zod (`pnpm schema:generate`) +
+      `pnpm roles:validate`
+- [x] Role library loader: bundled demo, `ROLE_LIBRARY_DIR`, `ROLE_LIBRARY_URLS`,
+      per-room upload; priority merge, aliases, ID normalisation, `ROLE_LIBRARY_WATCH`
+      reload
+- [x] Script parser/resolver: strings, `{id}`, `_meta`, full characters; field-level
       merge with library; placeholders + warnings for unknown IDs
-- [ ] Night order builder: `_meta.firstNight/otherNight` override, else numeric
+- [x] Night order builder: `_meta.firstNight/otherNight` override, else numeric
       `firstNight/otherNight`, incl. `nightOrderSpecials` (dusk, minion/demon info, dawn)
-- [ ] Script export (schema-valid, lossless round-trip)
-- [ ] Original demo library + script (~15 self-written roles across all teams incl. a
-      traveller and a fabled)
-- [ ] Storyteller: upload / paste / URL / pick edition, arrange seats, assign /
+- [x] Script export (schema-valid, lossless round-trip)
+- [x] Original demo library + script (21 self-written roles across all teams incl. a
+      traveller, a fabled and a loric)
+- [x] Storyteller: upload / paste / URL / pick edition, arrange seats, assign /
       randomise roles (respecting `selection` specials), add travellers & fabled/loric
-- [ ] Setup table from `config/rules/setup-table.json` (5–20 players)
-- [ ] Visibility filter: players receive only their own role
+- [x] Setup table from `config/rules/setup-table.json` (5–15 players; extra seats are
+      travellers)
+- [x] Visibility filter: players receive only their own role (travellers are public)
 
 ### Milestone 3 — Town square & grimoire UI (≈3–4 days)
 - [ ] Circular seating layout with tokens (generic visuals)
@@ -489,7 +494,7 @@ interface VoiceState {
 | Risk / question | Mitigation |
 |---|---|
 | IP / trademark issues with BotC content | Generic engine, no official assets or role data bundled, operator-supplied role libraries |
-| Official schema evolves (new teams, specials) | Vendored + pinned schema with update script; unknown fields preserved; unknown specials shown as badges instead of failing |
+| Official schema evolves (new teams, specials) | Compatibility test against the official schema at a pinned commit (bump to update); unknown fields preserved; unknown specials shown as badges instead of failing |
 | ID-only scripts unusable without a role library | Clear warnings + placeholders; docs on providing a library; per-room library upload |
 | Voice chat complexity (WebRTC, NAT traversal) | Use LiveKit SFU with built-in TURN instead of custom WebRTC; spike at start of Milestone 6 |
 | Self-hosters can't open UDP ports / no TLS domain | Document TURN over TLS/443 fallback; provide compose profile with Caddy auto-TLS |

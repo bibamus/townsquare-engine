@@ -26,7 +26,7 @@ describe('POST /api/rooms', () => {
       playerId: expect.any(String),
       sessionToken: expect.any(String),
     });
-    expect(app.rooms.getState(body.roomCode).participants[0]?.name).toBe('Story');
+    expect(app.rooms.getState(body.roomCode, body.playerId).participants[0]?.name).toBe('Story');
   });
 
   it.each([undefined, '', 42, 'x'.repeat(30)])('rejects invalid name %j', async (name) => {

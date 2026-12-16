@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   INVALID_SESSION_ERROR,
   type AckResponse,
+  type AssignRolePayload,
   type ClientToServerEvents,
+  type ExportScriptPayload,
   type RoomState,
   type ServerToClientEvents,
   type SessionEndReason,
@@ -21,9 +23,22 @@ export interface RoomConnection {
   endReason: EndReason | undefined;
   leave: () => Promise<AckResponse>;
   kick: (playerId: string) => Promise<AckResponse>;
+  setup: SetupActions;
 }
 
-const notConnected: AckResponse = {
+/** Storyteller-only setup actions. */
+export interface SetupActions {
+  loadScript: (script: unknown) => Promise<AckResponse>;
+  loadEdition: (editionId: string) => Promise<AckResponse>;
+  setRoomLibrary: (library: unknown) => Promise<AckResponse>;
+  reorderSeats: (seatIds: string[]) => Promise<AckResponse>;
+  assignRole: (seatId: string, roleId: AssignRolePayload['roleId']) => Promise<AckResponse>;
+  randomize: () => Promise<AckResponse>;
+  setTokens: (roleIds: string[]) => Promise<AckResponse>;
+  exportScript: (options?: ExportScriptPayload) => Promise<AckResponse<unknown[]>>;
+}
+
+const notConnected: Extract<AckResponse, { ok: false }> = {
   ok: false,
   error: { code: 'INTERNAL_ERROR', message: 'Not connected' },
 };
@@ -92,5 +107,24 @@ export function useRoomConnection(
     [],
   );
 
-  return { status, state, endReason, leave, kick };
+  const setup = useMemo<SetupActions>(() => {
+    const emit = <T = undefined>(event: keyof ClientToServerEvents, ...args: unknown[]) =>
+      new Promise<AckResponse<T>>((resolve) => {
+        const socket = socketRef.current;
+        if (!socket?.connected) return resolve(notConnected);
+        (socket.emit as (event: string, ...rest: unknown[]) => void)(event, ...args, resolve);
+      });
+    return {
+      loadScript: (script) => emit('setup:loadScript', { script }),
+      loadEdition: (editionId) => emit('setup:loadEdition', { editionId }),
+      setRoomLibrary: (library) => emit('setup:setRoomLibrary', { library }),
+      reorderSeats: (seatIds) => emit('setup:reorderSeats', { seatIds }),
+      assignRole: (seatId, roleId) => emit('setup:assignRole', { seatId, roleId }),
+      randomize: () => emit('setup:randomize'),
+      setTokens: (roleIds) => emit('setup:setTokens', { roleIds }),
+      exportScript: (options = {}) => emit<unknown[]>('setup:exportScript', options),
+    };
+  }, []);
+
+  return { status, state, endReason, leave, kick, setup };
 }

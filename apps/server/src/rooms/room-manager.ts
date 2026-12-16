@@ -2,12 +2,15 @@ import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  RoleCatalog,
   type ParticipantRole,
   type RoomState,
   type RoomSummary,
   type SessionInfo,
+  type SetupTable,
 } from '@townsquare/shared';
 import { AppError } from '../errors.js';
+import { GameSetup, type RandomInt } from '../game/game-setup.js';
 
 interface PlayerRecord {
   id: string;
@@ -24,6 +27,7 @@ interface RoomRecord {
   createdAt: number;
   /** Insertion order is join order. */
   players: Map<string, PlayerRecord>;
+  setup: GameSetup;
 }
 
 export interface SessionRef {
@@ -40,7 +44,13 @@ export interface LeaveResult {
 export interface RoomManagerOptions {
   /** Maximum number of players per room, excluding the storyteller. */
   maxPlayers: number;
+  /** Current role catalog (operator + bundled libraries). Defaults to an empty catalog. */
+  catalog?: () => RoleCatalog;
+  setupTable?: SetupTable;
+  randomInt?: RandomInt;
 }
+
+const EMPTY_CATALOG = new RoleCatalog([]);
 
 /** In-memory store of rooms, players and session tokens. */
 export class RoomManager {
@@ -61,6 +71,11 @@ export class RoomManager {
       storytellerId: storyteller.id,
       createdAt: Date.now(),
       players: new Map([[storyteller.id, storyteller]]),
+      setup: new GameSetup({
+        catalog: this.options.catalog ?? (() => EMPTY_CATALOG),
+        setupTable: this.options.setupTable ?? { rows: [] },
+        randomInt: this.options.randomInt,
+      }),
     });
     return this.registerSession(code, storyteller);
   }
@@ -78,6 +93,7 @@ export class RoomManager {
     }
     const player = this.createPlayer(name, 'player');
     room.players.set(player.id, player);
+    room.setup.addSeat(player.id);
     return this.registerSession(room.code, player);
   }
 
@@ -90,7 +106,8 @@ export class RoomManager {
     };
   }
 
-  getState(roomCode: string): RoomState {
+  /** Room state as seen by `viewerId` (hidden information is filtered per viewer). */
+  getState(roomCode: string, viewerId: string): RoomState {
     const room = this.requireRoom(roomCode);
     return {
       code: room.code,
@@ -102,7 +119,22 @@ export class RoomManager {
         role: p.role,
         connected: p.connections > 0,
       })),
+      setup: room.setup.view(viewerId, viewerId === room.storytellerId),
     };
+  }
+
+  /** IDs of everyone in the room, for per-viewer broadcasts. */
+  getPlayerIds(roomCode: string): string[] {
+    return [...this.requireRoom(roomCode).players.keys()];
+  }
+
+  /** The room's game setup; only the storyteller may change it. */
+  setupFor(roomCode: string, actorId: string): GameSetup {
+    const room = this.requireRoom(roomCode);
+    if (room.storytellerId !== actorId) {
+      throw new AppError('FORBIDDEN', 'Only the storyteller can change the setup');
+    }
+    return room.setup;
   }
 
   resolveSession(sessionToken: string): SessionRef | undefined {
@@ -159,6 +191,7 @@ export class RoomManager {
     if (!player) return;
     this.sessions.delete(player.sessionToken);
     room.players.delete(playerId);
+    room.setup.removeSeat(playerId);
   }
 
   private registerSession(roomCode: string, player: PlayerRecord): SessionInfo {

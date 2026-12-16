@@ -13,11 +13,18 @@ describe('RoomManager', () => {
     const { manager, st, code } = setup();
     expect(code).toMatch(new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`));
     expect(st.sessionToken.length).toBeGreaterThanOrEqual(40);
-    expect(manager.getState(code)).toEqual({
+    expect(manager.getState(code, st.playerId)).toEqual({
       code,
       storytellerId: st.playerId,
       maxPlayers: 20,
       participants: [{ id: st.playerId, name: 'Story', role: 'storyteller', connected: false }],
+      setup: {
+        script: null,
+        seats: [],
+        tokens: [],
+        distribution: null,
+        storyteller: { scriptWarnings: [], assignmentWarnings: [], roomLibrary: null },
+      },
     });
   });
 
@@ -31,7 +38,7 @@ describe('RoomManager', () => {
     const { manager, code } = setup();
     const a = manager.joinRoom(code, 'Alice');
     const b = manager.joinRoom(code, 'Bob');
-    expect(manager.getState(code).participants.map((p) => p.name)).toEqual([
+    expect(manager.getState(code, a.playerId).participants.map((p) => p.name)).toEqual([
       'Story',
       'Alice',
       'Bob',
@@ -60,7 +67,7 @@ describe('RoomManager', () => {
 
   it('tracks presence across multiple connections', () => {
     const { manager, st, code } = setup();
-    const connected = () => manager.getState(code).participants[0]?.connected;
+    const connected = () => manager.getState(code, st.playerId).participants[0]?.connected;
     manager.connect(code, st.playerId);
     manager.connect(code, st.playerId);
     manager.disconnect(code, st.playerId);
@@ -106,6 +113,22 @@ describe('RoomManager', () => {
     );
     manager.kick(code, st.playerId, b.playerId);
     expect(manager.resolveSession(b.sessionToken)).toBeUndefined();
-    expect(manager.getState(code).participants).toHaveLength(2);
+    expect(manager.getState(code, st.playerId).participants).toHaveLength(2);
+  });
+
+  it('gives every player a seat and restricts setup to the storyteller', () => {
+    const { manager, st, code } = setup();
+    const a = manager.joinRoom(code, 'Alice');
+    const b = manager.joinRoom(code, 'Bob');
+    const seats = () => manager.getState(code, st.playerId).setup.seats.map((s) => s.playerId);
+    expect(seats()).toEqual([a.playerId, b.playerId]);
+    manager.leave(code, a.playerId);
+    expect(seats()).toEqual([b.playerId]);
+
+    expect(() => manager.setupFor(code, b.playerId)).toThrow(
+      expect.objectContaining({ code: 'FORBIDDEN' }),
+    );
+    expect(manager.setupFor(code, st.playerId)).toBeDefined();
+    expect(manager.getState(code, b.playerId).setup.storyteller).toBeUndefined();
   });
 });

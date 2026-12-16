@@ -2,14 +2,23 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import {
   INVALID_SESSION_ERROR,
+  assignRolePayloadSchema,
+  exportScriptPayloadSchema,
   kickPayloadSchema,
+  loadEditionPayloadSchema,
+  loadScriptPayloadSchema,
+  reorderSeatsPayloadSchema,
+  roomLibraryPayloadSchema,
+  setTokensPayloadSchema,
   type Ack,
   type AckResponse,
   type ClientToServerEvents,
   type ServerToClientEvents,
   type SessionEndReason,
 } from '@townsquare/shared';
+import type { z } from 'zod';
 import { AppError } from '../errors.js';
+import type { GameSetup } from '../game/game-setup.js';
 import type { RoomManager, SessionRef } from '../rooms/room-manager.js';
 
 type SocketData = SessionRef;
@@ -18,6 +27,15 @@ type GameSocket = Socket<ClientToServerEvents, ServerToClientEvents, never, Sock
 
 const roomChannel = (code: string) => `room:${code}`;
 const playerChannel = (playerId: string) => `player:${playerId}`;
+
+/** Scripts and role libraries can be large; Socket.IO's default is 1 MB. */
+export const MAX_MESSAGE_BYTES = 5 * 1024 * 1024;
+
+function parsePayload<T extends z.ZodType>(schema: T, payload: unknown): z.infer<T> {
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Invalid payload');
+  return parsed.data;
+}
 
 export interface Logger {
   error(obj: unknown, msg?: string): void;
@@ -28,19 +46,24 @@ export function attachSocketServer(
   rooms: RoomManager,
   log?: Logger,
 ): GameServer {
-  const io: GameServer = new Server(httpServer, { serveClient: false });
+  const io: GameServer = new Server(httpServer, {
+    serveClient: false,
+    maxHttpBufferSize: MAX_MESSAGE_BYTES,
+  });
 
-  /**
-   * Runs an action and reports success/failure through the (untrusted) ack callback.
-   * The action may return a follow-up that runs after the ack was sent (e.g. disconnecting
-   * the caller, which would otherwise drop the ack).
-   */
-  const handle = (ack: Ack | undefined, action: () => (() => void) | void): void => {
-    let response: AckResponse;
+  /** Like {@link handle}, but the action returns data for the ack. */
+  const respond = <T>(
+    ack: Ack<T> | undefined,
+    action: () => { data: T; afterAck?: (() => void) | void },
+  ): void => {
+    let response: AckResponse<T>;
     let afterAck: (() => void) | void = undefined;
     try {
-      afterAck = action();
-      response = { ok: true };
+      const result = action();
+      afterAck = result.afterAck;
+      response = (
+        result.data === undefined ? { ok: true } : { ok: true, data: result.data }
+      ) as AckResponse<T>;
     } catch (err) {
       if (err instanceof AppError) {
         response = { ok: false, error: err.toBody() };
@@ -53,8 +76,22 @@ export function attachSocketServer(
     afterAck?.();
   };
 
+  /**
+   * Runs an action and reports success/failure through the (untrusted) ack callback.
+   * The action may return a follow-up that runs after the ack was sent (e.g. disconnecting
+   * the caller, which would otherwise drop the ack).
+   */
+  const handle = (ack: Ack | undefined, action: () => (() => void) | void): void => {
+    respond(ack as Ack<unknown> | undefined, () => {
+      const afterAck = action();
+      return { data: undefined, afterAck };
+    });
+  };
+  /** Each participant gets their own view, so hidden information never leaves the server. */
   const broadcastState = (roomCode: string) => {
-    io.to(roomChannel(roomCode)).emit('room:state', rooms.getState(roomCode));
+    for (const playerId of rooms.getPlayerIds(roomCode)) {
+      io.to(playerChannel(playerId)).emit('room:state', rooms.getState(roomCode, playerId));
+    }
   };
 
   const endSessions = (playerIds: string[], reason: SessionEndReason) => {
@@ -95,11 +132,59 @@ export function attachSocketServer(
 
     socket.on('room:kick', (payload, ack) => {
       handle(ack, () => {
-        const parsed = kickPayloadSchema.safeParse(payload);
-        if (!parsed.success) throw new AppError('VALIDATION_ERROR', 'Invalid payload');
-        rooms.kick(roomCode, playerId, parsed.data.playerId);
-        endSessions([parsed.data.playerId], 'kicked');
+        const { playerId: targetId } = parsePayload(kickPayloadSchema, payload);
+        rooms.kick(roomCode, playerId, targetId);
+        endSessions([targetId], 'kicked');
         broadcastState(roomCode);
+      });
+    });
+
+    /** Storyteller-only setup change followed by a state broadcast. */
+    const setupAction = (ack: Ack | undefined, action: (setup: GameSetup) => void) => {
+      handle(ack, () => {
+        action(rooms.setupFor(roomCode, playerId));
+        broadcastState(roomCode);
+      });
+    };
+
+    socket.on('setup:loadScript', (payload, ack) => {
+      setupAction(ack, (setup) =>
+        setup.loadScript(parsePayload(loadScriptPayloadSchema, payload).script),
+      );
+    });
+    socket.on('setup:loadEdition', (payload, ack) => {
+      setupAction(ack, (setup) =>
+        setup.loadEdition(parsePayload(loadEditionPayloadSchema, payload).editionId),
+      );
+    });
+    socket.on('setup:setRoomLibrary', (payload, ack) => {
+      setupAction(ack, (setup) =>
+        setup.setRoomLibrary(parsePayload(roomLibraryPayloadSchema, payload).library ?? null),
+      );
+    });
+    socket.on('setup:reorderSeats', (payload, ack) => {
+      setupAction(ack, (setup) =>
+        setup.reorderSeats(parsePayload(reorderSeatsPayloadSchema, payload).seatIds),
+      );
+    });
+    socket.on('setup:assignRole', (payload, ack) => {
+      setupAction(ack, (setup) => {
+        const { seatId, roleId } = parsePayload(assignRolePayloadSchema, payload);
+        setup.assignRole(seatId, roleId);
+      });
+    });
+    socket.on('setup:randomize', (ack) => {
+      setupAction(ack, (setup) => setup.randomize());
+    });
+    socket.on('setup:setTokens', (payload, ack) => {
+      setupAction(ack, (setup) =>
+        setup.setTokens(parsePayload(setTokensPayloadSchema, payload).roleIds),
+      );
+    });
+    socket.on('setup:exportScript', (payload, ack) => {
+      respond(ack, () => {
+        const options = parsePayload(exportScriptPayloadSchema, payload ?? {});
+        return { data: rooms.setupFor(roomCode, playerId).exportScript(options) };
       });
     });
 

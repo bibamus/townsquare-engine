@@ -3,10 +3,13 @@ import {
   PLAYER_NAME_MAX_LENGTH,
   playerNameSchema,
   roomCodeSchema,
+  type RoomState,
   type RoomSummary,
   type SessionInfo,
 } from '@townsquare/shared';
 import { LobbyView } from '../components/LobbyView.js';
+import { MyCharacter, RoleLine, ScriptSheet } from '../components/ScriptSheet.js';
+import { SetupPanel, type SetupResult } from '../components/SetupPanel.js';
 import { Button, Card, ErrorMessage, TextField } from '../components/ui.js';
 import { ApiError, api } from '../lib/api.js';
 import { navigate, roomPath } from '../lib/router.js';
@@ -17,7 +20,11 @@ import {
   saveLastName,
   saveSession,
 } from '../lib/session.js';
-import { useRoomConnection, type EndReason } from '../lib/useRoomConnection.js';
+import {
+  useRoomConnection,
+  type EndReason,
+  type RoomConnection,
+} from '../lib/useRoomConnection.js';
 
 const END_MESSAGES: Record<EndReason, string> = {
   left: 'You left the room.',
@@ -92,7 +99,8 @@ function ConnectedRoom({
     [],
   );
 
-  if (!connection.state) {
+  const { state } = connection;
+  if (!state) {
     return (
       <p role="status" className="text-slate-400">
         {connection.status === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'}
@@ -103,7 +111,7 @@ function ConnectedRoom({
   return (
     <div className="flex w-full flex-col gap-4">
       <LobbyView
-        state={connection.state}
+        state={state}
         selfId={session.playerId}
         status={connection.status}
         shareUrl={`${window.location.origin}${roomPath(session.roomCode)}`}
@@ -111,7 +119,62 @@ function ConnectedRoom({
         onKick={(playerId) => void run(() => connection.kick(playerId))}
       />
       <ErrorMessage>{actionError}</ErrorMessage>
+      <RoomSetup
+        state={state}
+        selfId={session.playerId}
+        connection={connection}
+        onResult={(res) => setActionError(res.ok ? undefined : res.error.message)}
+      />
     </div>
+  );
+}
+
+function RoomSetup({
+  state,
+  selfId,
+  connection,
+  onResult,
+}: {
+  state: RoomState;
+  selfId: string;
+  connection: RoomConnection;
+  onResult: (res: SetupResult) => void;
+}) {
+  const { setup } = state;
+  const isStoryteller = state.storytellerId === selfId;
+  const ownRoleId = setup.seats.find((s) => s.playerId === selfId)?.roleId;
+  const ownRole = setup.script?.roles.find((r) => r.id === ownRoleId);
+
+  return (
+    <>
+      {isStoryteller ? (
+        <SetupPanel state={state} actions={connection.setup} onResult={onResult} />
+      ) : (
+        setup.script && <MyCharacter role={ownRole} />
+      )}
+      {setup.tokens.length > 0 && (
+        <section
+          className="rounded-xl border border-slate-800 bg-slate-900/60 p-6"
+          aria-label="In play"
+        >
+          <h2 className="mb-2 text-sm uppercase tracking-widest text-slate-400">In play</h2>
+          <ul>
+            {setup.tokens.map((t) => (
+              <RoleLine key={t.id} role={t} />
+            ))}
+          </ul>
+        </section>
+      )}
+      {setup.script ? (
+        <ScriptSheet script={setup.script} />
+      ) : (
+        !isStoryteller && (
+          <p className="text-center text-sm text-slate-400">
+            Waiting for the storyteller to choose a script…
+          </p>
+        )
+      )}
+    </>
   );
 }
 

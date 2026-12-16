@@ -1,0 +1,16 @@
+[
+  { "id": "Lantern_Bearer" },
+  "lantern_bearer",
+  "Bee Keeper",
+  "HERBWIFE",
+  { "id": "stargazer", "name": "Star Watcher" },
+  {
+    "id": "wanderer",
+    "name": "Wanderer",
+    "team": "traveler",
+    "ability": "Legacy traveller spelling.",
+    "customField": { "kept": true }
+  },
+  "nightmaw",
+  "washerwoman"
+]

@@ -1,0 +1,283 @@
+{
+  "$schema": "../schemas/role-library.schema.json",
+  "id": "demo",
+  "name": "Townsquare Engine demo characters",
+  "version": "1",
+  "priority": 0,
+  "editions": [
+    {
+      "id": "lanternvale",
+      "name": "Lanternvale (demo)",
+      "author": "Townsquare Engine",
+      "roles": [
+        "lanternbearer",
+        "beekeeper",
+        "bellfounder",
+        "herbwife",
+        "stargazer",
+        "ledgerkeeper",
+        "riverwarden",
+        "quillwright",
+        "hedgeknight",
+        "wellkeeper",
+        "sleepwalker",
+        "oathbreaker",
+        "cursedheir",
+        "whisperer",
+        "forger",
+        "smokeweaver",
+        "nightmaw",
+        "swarmling",
+        "peddler",
+        "oldoak",
+        "curfew"
+      ]
+    }
+  ],
+  "roles": [
+    {
+      "id": "lanternbearer",
+      "name": "Lantern Bearer",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "Each night*, choose a player: you learn whether they woke tonight.",
+      "otherNight": 40,
+      "otherNightReminder": "The Lantern Bearer chooses a player. Nod if that player woke tonight, shake your head otherwise.",
+      "reminders": ["Lit"]
+    },
+    {
+      "id": "beekeeper",
+      "name": "Beekeeper",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "You start knowing 2 players, at least 1 of whom is good.",
+      "firstNight": 30,
+      "firstNightReminder": "Point to 2 players, at least 1 of whom is good.",
+      "reminders": ["Hive", "Hive"]
+    },
+    {
+      "id": "bellfounder",
+      "name": "Bellfounder",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "Once per game, during the day, publicly ring the bell: tonight, nobody can die except by execution.",
+      "reminders": ["Rung", "No ability"]
+    },
+    {
+      "id": "herbwife",
+      "name": "Herbwife",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "Each night, choose a player (not yourself): they are safe from the Demon tonight. You learn nothing.",
+      "firstNight": 20,
+      "firstNightReminder": "The Herbwife chooses a player. Mark them Safe.",
+      "otherNight": 20,
+      "otherNightReminder": "The Herbwife chooses a player. Mark them Safe.",
+      "reminders": ["Safe"]
+    },
+    {
+      "id": "stargazer",
+      "name": "Stargazer",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "On your 1st night, you learn 3 players. Exactly 1 of them is evil.",
+      "firstNight": 32,
+      "firstNightReminder": "Point to 3 players, exactly 1 of whom is evil.",
+      "reminders": ["Seen", "Seen", "Seen"]
+    },
+    {
+      "id": "ledgerkeeper",
+      "name": "Ledger Keeper",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "Each night*, you learn how many evil players voted today.",
+      "otherNight": 45,
+      "otherNightReminder": "Show fingers equal to the number of evil players who voted today."
+    },
+    {
+      "id": "riverwarden",
+      "name": "River Warden",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "If you die at night, the Storyteller tells you 1 character that is in play.",
+      "otherNight": 50,
+      "otherNightReminder": "If the River Warden died tonight, show them a character token that is in play."
+    },
+    {
+      "id": "quillwright",
+      "name": "Quillwright",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "On your 1st night, you learn a character that is in play and a player who is not that character.",
+      "firstNight": 34,
+      "firstNightReminder": "Show a character token that is in play, then point to a player who is not that character.",
+      "special": [{ "type": "signal", "name": "card", "value": "This character is in play:" }]
+    },
+    {
+      "id": "hedgeknight",
+      "name": "Hedge Knight",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "The first time you are nominated, the nominator's vote does not count.",
+      "reminders": ["Challenged"]
+    },
+    {
+      "id": "wellkeeper",
+      "name": "Well Keeper",
+      "team": "townsfolk",
+      "edition": "lanternvale",
+      "ability": "Once per game, during the day, privately ask the Storyteller a yes/no question about a dead player.",
+      "reminders": ["No ability"]
+    },
+    {
+      "id": "sleepwalker",
+      "name": "Sleepwalker",
+      "team": "outsider",
+      "edition": "lanternvale",
+      "ability": "Each night, you might wake and be told false information. You do not know which nights.",
+      "otherNight": 55,
+      "otherNightReminder": "Optionally wake the Sleepwalker and give them false information."
+    },
+    {
+      "id": "oathbreaker",
+      "name": "Oathbreaker",
+      "team": "outsider",
+      "edition": "lanternvale",
+      "ability": "If you vote for a player who is executed, you lose your ability and might register as evil. [+1 Outsider]",
+      "setup": true,
+      "reminders": ["Broken"]
+    },
+    {
+      "id": "cursedheir",
+      "name": "Cursed Heir",
+      "team": "outsider",
+      "edition": "lanternvale",
+      "ability": "You think you are a Townsfolk, but you are not. Your ability malfunctions.",
+      "special": [{ "type": "selection", "name": "bag-disabled" }],
+      "reminders": ["Is the Cursed Heir"]
+    },
+    {
+      "id": "whisperer",
+      "name": "Whisperer",
+      "team": "minion",
+      "edition": "lanternvale",
+      "ability": "Each night, choose a player: their ability malfunctions tonight and tomorrow.",
+      "firstNight": 15,
+      "firstNightReminder": "The Whisperer chooses a player. Mark them Hushed.",
+      "otherNight": 15,
+      "otherNightReminder": "The Whisperer chooses a player. Mark them Hushed.",
+      "reminders": ["Hushed"]
+    },
+    {
+      "id": "forger",
+      "name": "Forger",
+      "team": "minion",
+      "edition": "lanternvale",
+      "ability": "On your 1st night, look at the Grimoire. You register as good.",
+      "firstNight": 60,
+      "firstNightReminder": "Show the Grimoire to the Forger for as long as they need.",
+      "special": [{ "type": "signal", "name": "grimoire", "time": "night" }]
+    },
+    {
+      "id": "smokeweaver",
+      "name": "Smokeweaver",
+      "team": "minion",
+      "edition": "lanternvale",
+      "ability": "Each day, you may choose a player: if they are nominated today, their votes are hidden.",
+      "special": [{ "type": "vote", "name": "hidden" }],
+      "remindersGlobal": ["Smoke"]
+    },
+    {
+      "id": "nightmaw",
+      "name": "Nightmaw",
+      "team": "demon",
+      "edition": "lanternvale",
+      "ability": "Each night*, choose a player: they die.",
+      "otherNight": 30,
+      "otherNightReminder": "The Nightmaw chooses a player. That player dies.",
+      "reminders": ["Dead"],
+      "jinxes": [
+        {
+          "id": "herbwife",
+          "reason": "If the Herbwife protects the Nightmaw's choice, nobody dies."
+        }
+      ]
+    },
+    {
+      "id": "swarmling",
+      "name": "Swarmling",
+      "team": "demon",
+      "edition": "lanternvale",
+      "ability": "Each night*, choose a player: they die. There might be several Swarmlings in play.",
+      "otherNight": 31,
+      "otherNightReminder": "Each Swarmling chooses a player. That player dies.",
+      "reminders": ["Dead"],
+      "special": [{ "type": "selection", "name": "bag-duplicate" }]
+    },
+    {
+      "id": "peddler",
+      "name": "Peddler",
+      "team": "traveller",
+      "edition": "lanternvale",
+      "ability": "Each night, choose a player: they learn 1 true and 1 false fact.",
+      "otherNight": 25,
+      "otherNightReminder": "The Peddler chooses a player. Give that player 1 true and 1 false fact.",
+      "reminders": ["Customer"]
+    },
+    {
+      "id": "oldoak",
+      "name": "Old Oak",
+      "team": "fabled",
+      "edition": "lanternvale",
+      "ability": "Once per game, the Storyteller may return every spent ghost vote.",
+      "special": [{ "type": "ability", "name": "ghost-votes" }]
+    },
+    {
+      "id": "curfew",
+      "name": "Curfew",
+      "team": "loric",
+      "edition": "lanternvale",
+      "ability": "Players may not whisper after nominations have opened."
+    }
+  ],
+  "nightOrderSpecials": [
+    {
+      "id": "dusk",
+      "name": "Dusk",
+      "firstNight": 1,
+      "firstNightReminder": "Start the night. All players close their eyes.",
+      "otherNight": 1,
+      "otherNightReminder": "Start the night. All players close their eyes."
+    },
+    {
+      "id": "minioninfo",
+      "name": "Minion Info",
+      "firstNight": 5,
+      "firstNightReminder": "If there are 7 or more players, wake the Minions: show them the Demon and each other."
+    },
+    {
+      "id": "demoninfo",
+      "name": "Demon Info",
+      "firstNight": 8,
+      "firstNightReminder": "If there are 7 or more players, wake the Demon: show them their Minions and 3 good characters not in play."
+    },
+    {
+      "id": "dawn",
+      "name": "Dawn",
+      "firstNight": 100,
+      "firstNightReminder": "Wait a few seconds, then call for everyone to open their eyes.",
+      "otherNight": 100,
+      "otherNightReminder": "Wait a few seconds, then call for everyone to open their eyes."
+    }
+  ],
+  "jinxes": [
+    {
+      "a": "forger",
+      "b": "stargazer",
+      "reason": "The Stargazer never counts the Forger as evil."
+    }
+  ],
+  "aliases": {
+    "lantern_bearer": "lanternbearer"
+  }
+}

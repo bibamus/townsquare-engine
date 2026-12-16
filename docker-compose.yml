@@ -8,10 +8,13 @@ services:
         required: false
     environment:
       PORT: ${PORT:-3000}
+      ROLE_LIBRARY_DIR: /data/roles
     ports:
       - '${PORT:-3000}:${PORT:-3000}'
+    volumes:
+      # Put your own role library JSON files here (see docs/role-libraries.md).
+      - ./data/roles:/data/roles:ro
 
   # Added in later milestones (see docs/mvp-plan.md):
   # - livekit: self-hosted voice server (Milestone 6)
   # - caddy:   automatic TLS reverse proxy (Milestone 7)
-  # - role libraries mounted at /data/roles (Milestone 2)

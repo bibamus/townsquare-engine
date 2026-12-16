@@ -12,6 +12,7 @@ const state: RoomState = {
     { id: 'a', name: 'Alice', role: 'player', connected: true },
     { id: 'b', name: 'Bob', role: 'player', connected: false },
   ],
+  setup: { script: null, seats: [], tokens: [], distribution: null },
 };
 
 const renderLobby = (props: Partial<LobbyViewProps> = {}) => {

@@ -3,29 +3,53 @@ import { resolve } from 'node:path';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { APP_NAME, type ApiErrorResponse, type HealthResponse } from '@townsquare/shared';
-import type { ServerConfig } from './config.js';
+import { DEFAULT_CONFIG_DIR, type ServerConfig } from './config.js';
 import { AppError } from './errors.js';
+import { registerRoleRoutes } from './http/roles-routes.js';
 import { registerRoomRoutes } from './http/rooms-routes.js';
 import { attachSocketServer, type GameServer } from './realtime/socket-server.js';
+import { RoleRegistry, loadSetupTable } from './roles/role-registry.js';
 import { RoomManager } from './rooms/room-manager.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
     rooms: RoomManager;
+    roles: RoleRegistry;
     io: GameServer;
   }
 }
 
+export type AppConfig = Pick<ServerConfig, 'version' | 'webDistDir' | 'maxPlayers'> &
+  Partial<
+    Pick<ServerConfig, 'configDir' | 'roleLibraryDir' | 'roleLibraryUrls' | 'roleLibraryWatch'>
+  >;
+
 export async function buildApp(
-  config: Pick<ServerConfig, 'version' | 'webDistDir' | 'maxPlayers'>,
-  options: { logger?: boolean } = {},
+  config: AppConfig,
+  options: { logger?: boolean; fetch?: typeof fetch } = {},
 ): Promise<FastifyInstance> {
   const app = Fastify({ logger: options.logger ?? false });
 
-  const rooms = new RoomManager({ maxPlayers: config.maxPlayers });
+  const configDir = config.configDir ?? DEFAULT_CONFIG_DIR;
+  const registry = await RoleRegistry.create({
+    configDir,
+    roleLibraryDir: config.roleLibraryDir,
+    roleLibraryUrls: config.roleLibraryUrls,
+    log: { info: (msg) => app.log.info(msg), warn: (msg) => app.log.warn(msg) },
+    fetch: options.fetch,
+  });
+  const stopWatching = config.roleLibraryWatch ? registry.watch() : undefined;
+
+  const rooms = new RoomManager({
+    maxPlayers: config.maxPlayers,
+    catalog: () => registry.catalog,
+    setupTable: loadSetupTable(configDir),
+  });
   const io = attachSocketServer(app.server, rooms, app.log);
   app.decorate('rooms', rooms);
+  app.decorate('roles', registry);
   app.decorate('io', io);
+  app.addHook('onClose', async () => stopWatching?.());
   // Disconnect sockets first, otherwise open WebSockets keep the HTTP server from closing.
   app.addHook('preClose', async () => {
     io.disconnectSockets(true);
@@ -53,6 +77,7 @@ export async function buildApp(
   }));
 
   registerRoomRoutes(app, rooms);
+  registerRoleRoutes(app, registry);
 
   const notFound = { error: { code: 'NOT_FOUND', message: 'Not Found' } } as const;
 

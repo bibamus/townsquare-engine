@@ -1,0 +1,13 @@
+[
+  {
+    "id": "_meta",
+    "name": "Custom Night Order",
+    "firstNight": ["dusk", "whisperer", "minioninfo", "demoninfo", "beekeeper", "dawn"],
+    "otherNight": ["dusk", "nightmaw", "herbwife", "dawn"]
+  },
+  "beekeeper",
+  "herbwife",
+  "stargazer",
+  "whisperer",
+  "nightmaw"
+]

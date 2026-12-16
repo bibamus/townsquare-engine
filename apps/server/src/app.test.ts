@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
+import { DEFAULT_CONFIG_DIR, loadConfig } from './config.js';
 
 const baseConfig = { version: '0.0.0', webDistDir: undefined, maxPlayers: 20 };
 
@@ -21,6 +21,20 @@ describe('GET /api/health', () => {
     const res = await app.inject({ method: 'GET', url: '/api/nope' });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual({ error: { code: 'NOT_FOUND', message: 'Not Found' } });
+    await app.close();
+  });
+});
+
+describe('GET /api/roles', () => {
+  it('returns the merged role catalog', async () => {
+    const app = await buildApp(baseConfig);
+    const res = await app.inject({ method: 'GET', url: '/api/roles' });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.libraries[0]).toMatchObject({ id: 'demo', source: 'demo' });
+    expect(body.roles.length).toBeGreaterThan(0);
+    expect(body.roles[0]).toMatchObject({ source: 'demo', libraryId: 'demo' });
+    expect(body.editions[0]).toMatchObject({ id: 'lanternvale', libraryId: 'demo' });
     await app.close();
   });
 });
@@ -54,7 +68,27 @@ describe('loadConfig', () => {
       version: '0.0.0',
       webDistDir: undefined,
       maxPlayers: 20,
+      configDir: DEFAULT_CONFIG_DIR,
+      roleLibraryDir: undefined,
+      roleLibraryUrls: [],
+      roleLibraryWatch: false,
     });
+  });
+
+  it('reads role library settings', () => {
+    const config = loadConfig({
+      CONFIG_DIR: '/app/config',
+      ROLE_LIBRARY_DIR: '/data/roles',
+      ROLE_LIBRARY_URLS: 'https://a.test/x.json, https://b.test/y.json',
+      ROLE_LIBRARY_WATCH: 'true',
+    });
+    expect(config).toMatchObject({
+      configDir: '/app/config',
+      roleLibraryDir: '/data/roles',
+      roleLibraryUrls: ['https://a.test/x.json', 'https://b.test/y.json'],
+      roleLibraryWatch: true,
+    });
+    expect(() => loadConfig({ ROLE_LIBRARY_URLS: 'file:///etc/passwd' })).toThrow(/Invalid/);
   });
 
   it('reads MAX_PLAYERS', () => {

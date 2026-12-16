@@ -23,15 +23,27 @@ pnpm install
 pnpm dev          # server on :3000, web on :5173 (proxies /api to the server)
 ```
 
-| Command              | Description                                                     |
-| -------------------- | --------------------------------------------------------------- |
-| `pnpm build`         | Build all packages                                              |
-| `pnpm test`          | Run all unit tests (Vitest)                                     |
-| `pnpm lint`          | Lint with ESLint                                                |
-| `pnpm typecheck`     | Type-check all packages                                         |
-| `pnpm format`        | Format with Prettier (`format:check` to verify)                 |
-| `pnpm license:check` | Ensure production dependencies are MIT-compatible               |
-| `pnpm start`         | Start the built server (set `WEB_DIST_DIR` to serve the client) |
+| Command                | Description                                                     |
+| ---------------------- | --------------------------------------------------------------- |
+| `pnpm build`           | Build all packages                                              |
+| `pnpm test`            | Run all unit tests (Vitest)                                     |
+| `pnpm lint`            | Lint with ESLint                                                |
+| `pnpm typecheck`       | Type-check all packages                                         |
+| `pnpm format`          | Format with Prettier (`format:check` to verify)                 |
+| `pnpm license:check`   | Ensure production dependencies are MIT-compatible               |
+| `pnpm start`           | Start the built server (set `WEB_DIST_DIR` to serve the client) |
+| `pnpm roles:validate`  | Validate role library files (default: `config/roles`)           |
+| `pnpm schema:fetch`    | Download the official script schema for compatibility tests     |
+| `pnpm schema:generate` | Regenerate `config/schemas/role-library.schema.json`            |
+
+## Scripts and role libraries
+
+Scripts in the botc.app / Script Tool JSON format can be loaded by the storyteller (upload,
+paste or URL). Character definitions that a script only references by ID come from **role
+libraries** – JSON files provided by the operator. No character is hard-coded in the
+application; the repository only ships an original demo library (`config/roles/demo.json`).
+
+See [docs/role-libraries.md](docs/role-libraries.md) for the format and configuration.
 
 ## Self-hosting
 
@@ -41,6 +53,7 @@ docker compose up -d --build
 ```
 
 The app is then available on <http://localhost:3000>. Health check: `GET /api/health`.
+Put role library files into `./data/roles/` (mounted read-only at `/data/roles`).
 
 ## License
 

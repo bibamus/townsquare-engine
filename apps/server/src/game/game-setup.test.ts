@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'vitest';
+import { RoleCatalog, parseRoleLibrary, type SetupTable } from '@townsquare/shared';
+import { AppError } from '../errors.js';
+import { GameSetup } from './game-setup.js';
+
+const sel = (name: string) => [{ type: 'selection', name }];
+
+const library = parseRoleLibrary(
+  {
+    id: 'test',
+    name: 'Test',
+    editions: [{ id: 'ed', name: 'Edition', roles: ['t1', 't2', 't3', 'o1', 'm1', 'd1'] }],
+    roles: [
+      { id: 't1', name: 'T1', team: 'townsfolk', ability: '' },
+      { id: 't2', name: 'T2', team: 'townsfolk', ability: '' },
+      { id: 't3', name: 'T3', team: 'townsfolk', ability: '' },
+      { id: 't4', name: 'T4', team: 'townsfolk', ability: '', special: sel('bag-disabled') },
+      { id: 'o1', name: 'O1', team: 'outsider', ability: '', setup: true },
+      { id: 'm1', name: 'M1', team: 'minion', ability: '' },
+      { id: 'd1', name: 'D1', team: 'demon', ability: '' },
+      { id: 'd2', name: 'D2', team: 'demon', ability: '', special: sel('bag-duplicate') },
+      { id: 'tr', name: 'Traveller', team: 'traveller', ability: '' },
+      { id: 'fab', name: 'Fabled', team: 'fabled', ability: '' },
+    ],
+  },
+  { id: 'test' },
+);
+if (!library.ok) throw new Error(library.errors.join());
+const catalog = new RoleCatalog([{ tier: 'demo', library: library.value }]);
+
+const table: SetupTable = {
+  rows: [
+    { players: 3, townsfolk: 1, outsider: 0, minion: 1, demon: 1 },
+    { players: 5, townsfolk: 3, outsider: 0, minion: 1, demon: 1 },
+    { players: 6, townsfolk: 3, outsider: 1, minion: 1, demon: 1 },
+    { players: 7, townsfolk: 3, outsider: 0, minion: 1, demon: 3 },
+  ],
+};
+
+let seed = 0;
+const seeded = (max: number) => (seed = (seed * 31 + 7) % 9973) % max;
+
+function create(players: number) {
+  const setup = new GameSetup({ catalog: () => catalog, setupTable: table, randomInt: seeded });
+  const ids = Array.from({ length: players }, (_, i) => `p${i}`);
+  for (const id of ids) setup.addSeat(id);
+  return { setup, ids, seatIds: () => setup.view('st', true).seats.map((s) => s.id) };
+}
+
+const code = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (err) {
+    return (err as AppError).code;
+  }
+  return undefined;
+};
+
+describe('GameSetup', () => {
+  it('loads an edition as a script', () => {
+    const { setup } = create(0);
+    setup.loadEdition('ed');
+    const view = setup.view('st', true);
+    expect(view.script?.meta.name).toBe('Edition');
+    expect(view.script?.roles.map((r) => r.id)).toEqual(['t1', 't2', 't3', 'o1', 'm1', 'd1']);
+    expect(code(() => setup.loadEdition('nope'))).toBe('NOT_FOUND');
+  });
+
+  it('rejects invalid scripts', () => {
+    const { setup } = create(0);
+    expect(code(() => setup.loadScript({}))).toBe('INVALID_SCRIPT');
+    expect(code(() => setup.loadScript([{ id: 'x', team: 'nope' }]))).toBe('INVALID_SCRIPT');
+  });
+
+  it('randomises a bag that matches the setup table and respects specials', () => {
+    for (let run = 0; run < 30; run++) {
+      const { setup } = create(5);
+      setup.loadScript(['t1', 't2', 't3', 't4', 'o1', 'm1', 'd1']);
+      setup.randomize();
+      const view = setup.view('st', true);
+      const roles = view.seats.map((s) => s.roleId);
+      expect(roles.every(Boolean)).toBe(true);
+      expect(new Set(roles).size).toBe(5);
+      expect(roles).not.toContain('t4');
+      expect(roles.filter((r) => r === 'm1' || r === 'd1').sort()).toEqual(['d1', 'm1']);
+      expect(view.storyteller?.assignmentWarnings).toEqual([]);
+    }
+  });
+
+  it('fills shortages with bag-duplicate characters only', () => {
+    const { setup } = create(7);
+    setup.loadScript(['t1', 't2', 't3', 'm1', 'd2']);
+    setup.randomize();
+    const roles = setup.view('st', true).seats.map((s) => s.roleId);
+    expect(roles.filter((r) => r === 'd2')).toHaveLength(3);
+
+    setup.loadScript(['t1', 't2', 't3', 'm1', 'd1']);
+    expect(code(() => setup.randomize())).toBe('SETUP_FAILED');
+  });
+
+  it('fails without a matching table row and skips travellers', () => {
+    const { setup, seatIds } = create(4);
+    setup.loadScript(['t1', 't2', 't3', 'm1', 'd1', 'tr']);
+    expect(code(() => setup.randomize())).toBe('SETUP_FAILED');
+
+    setup.assignRole(seatIds()[0]!, 'tr');
+    setup.randomize();
+    const seats = setup.view('st', true).seats;
+    expect(seats[0]?.roleId).toBe('tr');
+    expect(seats.slice(1).every((s) => s.roleId && s.roleId !== 'tr')).toBe(true);
+  });
+
+  it('hides characters from other players except travellers', () => {
+    const { setup, ids, seatIds } = create(3);
+    setup.loadScript(['t1', 'm1', 'd1', 'tr']);
+    const [a, b, c] = seatIds();
+    setup.assignRole(a!, 't1');
+    setup.assignRole(b!, 'm1');
+    setup.assignRole(c!, 'tr');
+
+    const view = setup.view(ids[0]!, false);
+    expect(view.storyteller).toBeUndefined();
+    expect(view.seats.map((s) => s.roleId)).toEqual(['t1', undefined, 'tr']);
+    expect(setup.view('st', true).seats.map((s) => s.roleId)).toEqual(['t1', 'm1', 'tr']);
+  });
+
+  it('validates assignments and reports warnings', () => {
+    const { setup, seatIds } = create(5);
+    expect(setup.view('st', true).storyteller?.assignmentWarnings).toEqual([]);
+    setup.loadScript(['t1', 't2', 'o1', 'm1', 'd1', 'fab', 'ghost']);
+    const seats = seatIds();
+    expect(code(() => setup.assignRole(seats[0]!, 't3'))).toBe('ROLE_NOT_FOUND');
+    expect(code(() => setup.assignRole(seats[0]!, 'fab'))).toBe('ROLE_NOT_FOUND');
+    expect(code(() => setup.assignRole('nope', 't1'))).toBe('SEAT_NOT_FOUND');
+
+    ['t1', 't1', 'o1', 'm1', 'ghost'].forEach((role, i) => setup.assignRole(seats[i]!, role));
+    const warnings = setup.view('st', true).storyteller?.assignmentWarnings ?? [];
+    expect(warnings).toEqual([
+      expect.stringMatching(/\(outsider 1\/0, demon 0\/1\) – a character in play modifies setup$/),
+      '"T1" is assigned 2 times',
+      '"ghost" is an unknown character',
+    ]);
+
+    setup.assignRole(seats[4]!, null);
+    expect(setup.view('st', true).storyteller?.assignmentWarnings[0]).toBe(
+      '1 seat(s) have no character',
+    );
+  });
+
+  it('reorders seats and keeps seats in sync with players', () => {
+    const { setup, seatIds } = create(3);
+    const [a, b, c] = seatIds();
+    setup.reorderSeats([c!, a!, b!]);
+    expect(seatIds()).toEqual([c, a, b]);
+    expect(code(() => setup.reorderSeats([a!, b!]))).toBe('VALIDATION_ERROR');
+    expect(code(() => setup.reorderSeats([a!, b!, 'x']))).toBe('SEAT_NOT_FOUND');
+    setup.removeSeat('p0');
+    expect(seatIds()).toEqual([c, b]);
+  });
+
+  it('sets fabled/loric tokens from the script or the libraries', () => {
+    const { setup } = create(0);
+    setup.loadScript(['t1', 'm1', 'd1']);
+    setup.setTokens(['fab', 'fab']);
+    expect(setup.view('p0', false).tokens.map((t) => t.id)).toEqual(['fab']);
+    expect(code(() => setup.setTokens(['t1']))).toBe('ROLE_NOT_FOUND');
+  });
+
+  it('re-resolves the script when the room library changes', () => {
+    const { setup } = create(0);
+    setup.loadScript(['t1', 'm1', 'homebrew']);
+    expect(setup.view('st', true).script?.roles[2]?.source).toBe('placeholder');
+
+    setup.setRoomLibrary([{ id: 'homebrew', name: 'Homebrew', team: 'demon', ability: 'x' }]);
+    const view = setup.view('st', true);
+    expect(view.script?.roles[2]).toMatchObject({ name: 'Homebrew', source: 'room-library' });
+    expect(view.storyteller?.roomLibrary).toMatchObject({ source: 'room-library', roleCount: 1 });
+    expect(code(() => setup.setRoomLibrary({ nope: true }))).toBe('INVALID_LIBRARY');
+
+    setup.setRoomLibrary(null);
+    expect(setup.view('st', true).script?.roles[2]?.source).toBe('placeholder');
+  });
+
+  it('exports the script', () => {
+    const { setup } = create(0);
+    expect(code(() => setup.exportScript({}))).toBe('INVALID_SCRIPT');
+    setup.loadScript([{ id: '_meta', name: 'X' }, 't1', 'm1']);
+    expect(setup.exportScript({})).toEqual([{ id: '_meta', name: 'X' }, 't1', 'm1']);
+    expect(setup.exportScript({ mode: 'full' })[1]).toMatchObject({ id: 't1', name: 'T1' });
+  });
+});

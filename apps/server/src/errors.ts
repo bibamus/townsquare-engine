@@ -2,6 +2,11 @@ import type { ErrorCode } from '@townsquare/shared';
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   VALIDATION_ERROR: 400,
+  INVALID_SCRIPT: 400,
+  INVALID_LIBRARY: 400,
+  ROLE_NOT_FOUND: 404,
+  SEAT_NOT_FOUND: 404,
+  SETUP_FAILED: 409,
   INVALID_SESSION: 401,
   FORBIDDEN: 403,
   ROOM_NOT_FOUND: 404,

@@ -53,6 +53,7 @@ const roomState: RoomState = {
     { id: 'st', name: 'Story', role: 'storyteller', connected: true },
     { id: 'p1', name: 'Alice', role: 'player', connected: true },
   ],
+  setup: { script: null, seats: [], tokens: [], distribution: null },
 };
 
 const json = (body: unknown, status = 200) =>
