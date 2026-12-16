@@ -80,3 +80,7 @@ REST API scheme), so no static TURN passwords reach the browser.
 `pnpm install` downloads a prebuilt mediasoup worker (glibc on Linux, plus macOS and
 Windows). Voice works out of the box on `http://localhost:5173`. Integration tests in
 `apps/server/test/integration/voice.test.ts` run against a real worker.
+
+The Docker image always compiles the worker from source
+(`MEDIASOUP_SKIP_WORKER_PREBUILT_DOWNLOAD=1`): mediasoup picks prebuilt binaries by the build
+host's kernel version, which says nothing about the image's libc.

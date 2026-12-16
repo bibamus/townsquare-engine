@@ -53,6 +53,9 @@ jobs:
           push: false
           load: true
           tags: townsquare-engine:ci
+          # Caches the mediasoup worker compile; it only reruns when dependencies change.
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       - name: Smoke test
         run: |
           docker run -d --name tse -p 3000:3000 townsquare-engine:ci

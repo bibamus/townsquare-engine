@@ -17,12 +17,20 @@ COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 
 FROM manifests AS build
+# Only TypeScript is compiled here; skip the mediasoup worker (built in prod-deps).
+ENV MEDIASOUP_WORKER_BIN=/nonexistent
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 
 FROM manifests AS prod-deps
-# Also downloads the prebuilt mediasoup worker (voice).
+# Compile the mediasoup worker (voice) from source: its prebuilt binaries are selected by the
+# build host's kernel, not this image's libc, so they may not run here.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 python3-pip build-essential ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+ENV MEDIASOUP_SKIP_WORKER_PREBUILT_DOWNLOAD=1 \
+    PIP_BREAK_SYSTEM_PACKAGES=1
 RUN pnpm install --frozen-lockfile --prod --filter "@townsquare/server..."
 
 FROM node:${NODE_VERSION}-bookworm-slim AS runtime
