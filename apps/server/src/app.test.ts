@@ -1,12 +1,48 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
-import { buildApp } from './app.js';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import { buildApp, resolveAnnouncedAddress } from './app.js';
 import { DEFAULT_CONFIG_DIR, loadConfig } from './config.js';
 import { DEFAULT_SOCKET_RATE_LIMITS } from './realtime/rate-limit.js';
 
 const baseConfig = { version: '0.0.0', webDistDir: undefined, maxPlayers: 20 };
+
+describe('resolveAnnouncedAddress', () => {
+  const log = { info: () => {}, warn: () => {} };
+
+  it('keeps IP addresses', async () => {
+    const resolveHost = vi.fn();
+    expect(await resolveAnnouncedAddress('203.0.113.5', log, resolveHost)).toBe('203.0.113.5');
+    expect(await resolveAnnouncedAddress('2001:db8::1', log, resolveHost)).toBe('2001:db8::1');
+    expect(resolveHost).not.toHaveBeenCalled();
+  });
+
+  it('resolves hostnames, preferring IPv4', async () => {
+    const resolveHost = async (_host: string, family: 4 | 6) =>
+      family === 4 ? '203.0.113.5' : '2001:db8::1';
+    expect(await resolveAnnouncedAddress('town.example.org', log, resolveHost)).toBe(
+      '203.0.113.5',
+    );
+  });
+
+  it('falls back to IPv6, then to the hostname with a warning', async () => {
+    const v6Only = async (_host: string, family: 4 | 6) => {
+      if (family === 4) throw new Error('ENOTFOUND');
+      return '2001:db8::1';
+    };
+    expect(await resolveAnnouncedAddress('town.example.org', log, v6Only)).toBe('2001:db8::1');
+
+    const warn = vi.fn();
+    const fail = async () => {
+      throw new Error('ENOTFOUND');
+    };
+    expect(await resolveAnnouncedAddress('town.example.org', { ...log, warn }, fail)).toBe(
+      'town.example.org',
+    );
+    expect(warn).toHaveBeenCalled();
+  });
+});
 
 describe('GET /api/health', () => {
   it('returns ok with name and version', async () => {

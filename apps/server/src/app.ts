@@ -1,4 +1,6 @@
+import { lookup } from 'node:dns/promises';
 import { existsSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { resolve } from 'node:path';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -85,10 +87,14 @@ export async function buildApp(
       );
     }
     try {
+      const announcedAddress = voice.announcedAddress
+        ? await resolveAnnouncedAddress(voice.announcedAddress, app.log)
+        : voice.listenIp === '0.0.0.0'
+          ? '127.0.0.1'
+          : undefined;
       media = await VoiceMedia.create({
         listenIp: voice.listenIp,
-        announcedAddress:
-          voice.announcedAddress ?? (voice.listenIp === '0.0.0.0' ? '127.0.0.1' : undefined),
+        announcedAddress,
         port: voice.port,
         access: (code) => rooms.findVoice(code),
         log: app.log,
@@ -172,4 +178,30 @@ export async function buildApp(
   }
 
   return app;
+}
+
+/**
+ * Browsers ignore ICE candidates with a hostname (only mDNS `.local` names are resolved), so a
+ * hostname must be announced as an IP. Prefers IPv4, which every client can reach.
+ */
+export async function resolveAnnouncedAddress(
+  address: string,
+  log: { info(msg: string): void; warn(msg: string): void },
+  resolveHost: (host: string, family: 4 | 6) => Promise<string> = async (host, family) =>
+    (await lookup(host, { family })).address,
+): Promise<string> {
+  if (isIP(address)) return address;
+  for (const family of [4, 6] as const) {
+    try {
+      const ip = await resolveHost(address, family);
+      log.info(`Announcing voice media address ${ip} (resolved from ${address})`);
+      return ip;
+    } catch {
+      // Try the next address family.
+    }
+  }
+  log.warn(
+    `Could not resolve RTC_ANNOUNCED_ADDRESS ${address}; browsers will not reach the voice media port`,
+  );
+  return address;
 }

@@ -34,7 +34,7 @@ allowed to hear.
 | Variable                | Default   | Description                                                      |
 | ----------------------- | --------- | ---------------------------------------------------------------- |
 | `VOICE_ENABLED`         | `true`    | `false` disables voice (channels still exist, no audio)          |
-| `RTC_ANNOUNCED_ADDRESS` | –         | Public IP or hostname clients use to reach the media port; defaults to the `PUBLIC_URL` host |
+| `RTC_ANNOUNCED_ADDRESS` | –         | Public IP or hostname clients use to reach the media port; defaults to the `PUBLIC_URL` host. Hostnames are resolved to an IP at startup (browsers ignore hostname ICE candidates) |
 | `RTC_PORT`              | `40000`   | Single port for all media, **UDP and TCP**                       |
 | `RTC_LISTEN_IP`         | `0.0.0.0` | Local bind address                                               |
 | `TURN_URLS`             | –         | Comma-separated `stun:` / `turn:` / `turns:` URLs sent to clients |
