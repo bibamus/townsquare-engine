@@ -22,16 +22,16 @@ export function App() {
           {APP_NAME}
         </a>
       </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-6 p-6">
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center gap-6 p-6">
         {roomCode !== undefined ? (
           <RoomPage rawCode={roomCode} />
         ) : pathname === '/' ? (
-          <>
+          <div className="flex w-full max-w-3xl flex-col items-center gap-6">
             <p className="text-center text-slate-400">
               Open-source, self-hostable platform for storyteller-driven social deduction games.
             </p>
             <HomePage />
-          </>
+          </div>
         ) : (
           <p>
             Page not found.{' '}

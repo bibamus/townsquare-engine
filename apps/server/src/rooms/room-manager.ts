@@ -132,7 +132,7 @@ export class RoomManager {
   setupFor(roomCode: string, actorId: string): GameSetup {
     const room = this.requireRoom(roomCode);
     if (room.storytellerId !== actorId) {
-      throw new AppError('FORBIDDEN', 'Only the storyteller can change the setup');
+      throw new AppError('FORBIDDEN', 'Only the storyteller can do this');
     }
     return room.setup;
   }

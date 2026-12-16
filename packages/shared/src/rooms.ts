@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import type { ReminderToken } from './grimoire.js';
 import type {
+  Alignment,
   LibraryJinx,
   LibraryTier,
   NightOrder,
@@ -79,8 +81,23 @@ export interface ScriptView {
 export interface SeatView {
   id: string;
   playerId: string;
-  /** Only present for the viewer's own seat, or for every seat when viewed by the storyteller. */
+  /**
+   * Only present for the viewer's own seat, for travellers, or for every seat when viewed
+   * by the storyteller.
+   */
   roleId?: string;
+  alive: boolean;
+  /**
+   * Alignment set by the storyteller (e.g. an evil townsfolk or a traveller's alignment).
+   * Absent means the team's default. Only visible to the storyteller and the seat owner.
+   */
+  alignment?: Alignment;
+  /** Storyteller sees all reminder tokens, everyone else only public ones. */
+  reminders: ReminderToken[];
+  /** Storyteller only. */
+  drunk?: boolean;
+  /** Storyteller only. */
+  poisoned?: boolean;
 }
 
 export interface LibraryInfo {

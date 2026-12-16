@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { REMINDER_TEXT_MAX_LENGTH } from './grimoire.js';
 import type { ErrorBody, RoomState } from './rooms.js';
 
 export const kickPayloadSchema = z.object({ playerId: z.string().min(1) });
@@ -22,6 +23,34 @@ export const exportScriptPayloadSchema = z.object({
   mode: z.enum(['original', 'full']).optional(),
   strict: z.boolean().optional(),
 });
+
+const seatIdSchema = z.string().min(1).max(100);
+export const setAlivePayloadSchema = z.object({ seatId: seatIdSchema, alive: z.boolean() });
+export const setStatusPayloadSchema = z.object({
+  seatId: seatIdSchema,
+  drunk: z.boolean().optional(),
+  poisoned: z.boolean().optional(),
+});
+export const setAlignmentPayloadSchema = z.object({
+  seatId: seatIdSchema,
+  alignment: z.enum(['good', 'evil']).nullable(),
+});
+export const addReminderPayloadSchema = z.object({
+  seatId: seatIdSchema,
+  /** `null` for a custom note. */
+  roleId: z.string().min(1).max(100).nullable(),
+  text: z.string().trim().min(1).max(REMINDER_TEXT_MAX_LENGTH),
+});
+export const removeReminderPayloadSchema = z.object({
+  seatId: seatIdSchema,
+  reminderId: z.string().min(1).max(100),
+});
+
+export type SetAlivePayload = z.infer<typeof setAlivePayloadSchema>;
+export type SetStatusPayload = z.infer<typeof setStatusPayloadSchema>;
+export type SetAlignmentPayload = z.infer<typeof setAlignmentPayloadSchema>;
+export type AddReminderPayload = z.infer<typeof addReminderPayloadSchema>;
+export type RemoveReminderPayload = z.infer<typeof removeReminderPayloadSchema>;
 
 export type LoadScriptPayload = z.infer<typeof loadScriptPayloadSchema>;
 export type LoadEditionPayload = z.infer<typeof loadEditionPayloadSchema>;
@@ -72,4 +101,13 @@ export interface ClientToServerEvents {
   /** Fabled / loric tokens in play. */
   'setup:setTokens': (payload: SetTokensPayload, ack: Ack) => void;
   'setup:exportScript': (payload: ExportScriptPayload, ack: Ack<unknown[]>) => void;
+
+  // Grimoire — storyteller only.
+  'grimoire:setAlive': (payload: SetAlivePayload, ack: Ack) => void;
+  /** Drunk / poisoned markers; omitted fields are unchanged. */
+  'grimoire:setStatus': (payload: SetStatusPayload, ack: Ack) => void;
+  /** Override the seat's alignment (`null` = team default). */
+  'grimoire:setAlignment': (payload: SetAlignmentPayload, ack: Ack) => void;
+  'grimoire:addReminder': (payload: AddReminderPayload, ack: Ack) => void;
+  'grimoire:removeReminder': (payload: RemoveReminderPayload, ack: Ack) => void;
 }

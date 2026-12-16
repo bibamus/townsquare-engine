@@ -1,0 +1,210 @@
+import type { ResolvedRole, RoomState, SeatView, SetupView } from '@townsquare/shared';
+import { Token, type TokenSize } from './Token.js';
+
+/** Characters on the script plus fabled / loric in play, by ID. */
+export function roleIndex(setup: SetupView): Map<string, ResolvedRole> {
+  const roles = new Map<string, ResolvedRole>();
+  for (const role of setup.script?.roles ?? []) roles.set(role.id, role);
+  for (const role of setup.tokens) if (!roles.has(role.id)) roles.set(role.id, role);
+  return roles;
+}
+
+export interface TownSquareProps {
+  state: RoomState;
+  selfId: string;
+  /** Storyteller: the seat being edited. */
+  selectedSeatId?: string;
+  onSelectSeat?: (seatId: string) => void;
+}
+
+const SEAT_RADIUS = 40;
+const MAX_VISIBLE_REMINDERS = 6;
+
+function tokenSize(seats: number): TokenSize {
+  if (seats > 15) return 'sm';
+  return 'md';
+}
+
+/** Players around a circle with their (visible) tokens, life state and reminders. */
+export function TownSquare({ state, selfId, selectedSeatId, onSelectSeat }: TownSquareProps) {
+  const { setup } = state;
+  const roles = roleIndex(setup);
+  const names = new Map(state.participants.map((p) => [p.id, p.name]));
+  const count = setup.seats.length;
+  const alive = setup.seats.filter((s) => s.alive).length;
+  const size = tokenSize(count);
+
+  return (
+    <section aria-label="Town square" className="w-full">
+      <div className="relative mx-auto aspect-square w-full max-w-[40rem] rounded-full border border-slate-800 bg-slate-900/40">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
+          {setup.script && (
+            <p className="max-w-[50%] truncate font-semibold text-slate-200">
+              {setup.script.meta.name}
+            </p>
+          )}
+          <p className="text-sm text-slate-400" data-testid="alive-count">
+            {count === 0 ? 'No players yet' : `${alive} / ${count} alive`}
+          </p>
+          {setup.tokens.length > 0 && (
+            <ul className="flex flex-wrap justify-center gap-1" aria-label="Fabled and loric">
+              {setup.tokens.map((t) => (
+                <li key={t.id} title={t.name}>
+                  <Token role={t} size="sm" />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <ol>
+          {setup.seats.map((seat, index) => {
+            const angle = (2 * Math.PI * index) / Math.max(count, 1) - Math.PI / 2;
+            return (
+              <Seat
+                key={seat.id}
+                seat={seat}
+                name={names.get(seat.playerId) ?? 'Unknown'}
+                role={seat.roleId ? roles.get(seat.roleId) : undefined}
+                roles={roles}
+                angle={angle}
+                size={size}
+                isSelf={seat.playerId === selfId}
+                selected={seat.id === selectedSeatId}
+                onSelect={onSelectSeat && (() => onSelectSeat(seat.id))}
+              />
+            );
+          })}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+function Seat({
+  seat,
+  name,
+  role,
+  roles,
+  angle,
+  size,
+  isSelf,
+  selected,
+  onSelect,
+}: {
+  seat: SeatView;
+  name: string;
+  role: ResolvedRole | undefined;
+  roles: Map<string, ResolvedRole>;
+  angle: number;
+  size: TokenSize;
+  isSelf: boolean;
+  selected: boolean;
+  onSelect?: () => void;
+}) {
+  const at = (radius: number, angleOffset = 0) => ({
+    left: `${50 + radius * Math.cos(angle + angleOffset)}%`,
+    top: `${50 + radius * Math.sin(angle + angleOffset)}%`,
+  });
+  const label = [name, role?.name, seat.alive ? undefined : 'dead'].filter(Boolean).join(', ');
+
+  const content = (
+    <>
+      <span className="relative">
+        <Token role={role} alignment={seat.alignment} size={size} dead={!seat.alive} />
+        {!seat.alive && (
+          <span className="absolute -right-1 -top-1 rounded-full bg-slate-950 px-1 text-xs text-slate-300">
+            †
+          </span>
+        )}
+        {(seat.drunk || seat.poisoned) && (
+          <span className="absolute -bottom-1 -right-2 flex gap-0.5">
+            {seat.drunk && <Marker title="Drunk" className="bg-amber-500" letter="D" />}
+            {seat.poisoned && <Marker title="Poisoned" className="bg-emerald-600" letter="P" />}
+          </span>
+        )}
+      </span>
+      <span
+        className={`max-w-24 truncate rounded px-1 text-xs ${isSelf ? 'bg-indigo-500/30 text-indigo-100' : 'text-slate-200'} ${seat.alive ? '' : 'line-through decoration-slate-500'}`}
+      >
+        {name}
+      </span>
+      {role && <span className="max-w-24 truncate text-[0.65rem] text-slate-400">{role.name}</span>}
+    </>
+  );
+
+  return (
+    <li>
+      <div
+        className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+        style={at(SEAT_RADIUS)}
+        data-testid={`seat-${seat.id}`}
+      >
+        {onSelect ? (
+          <button
+            type="button"
+            onClick={onSelect}
+            aria-label={label}
+            aria-pressed={selected}
+            className={`flex flex-col items-center gap-0.5 rounded-lg p-1 ${selected ? 'bg-indigo-500/20 ring-2 ring-indigo-400' : 'hover:bg-slate-800/60'}`}
+          >
+            {content}
+          </button>
+        ) : (
+          <div className="flex flex-col items-center gap-0.5 p-1" aria-label={label} role="group">
+            {content}
+          </div>
+        )}
+      </div>
+      {seat.reminders.slice(0, MAX_VISIBLE_REMINDERS).map((reminder, i) => {
+        const source = reminder.roleId ? roles.get(reminder.roleId) : undefined;
+        const row = Math.floor(i / 2);
+        const offset = seat.reminders.length > 1 ? (i % 2 === 0 ? -0.09 : 0.09) : 0;
+        return (
+          <div
+            key={reminder.id}
+            className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
+            style={at(SEAT_RADIUS - 13 - row * 8, offset)}
+            title={source ? `${source.name}: ${reminder.text}` : reminder.text}
+          >
+            {source ? (
+              <Token role={source} size="xs" />
+            ) : (
+              <span className="h-7 w-7 rounded-full border border-slate-500 bg-slate-700" />
+            )}
+            <span className="max-w-16 truncate text-[0.6rem] leading-tight text-slate-300">
+              {reminder.text}
+            </span>
+          </div>
+        );
+      })}
+      {seat.reminders.length > MAX_VISIBLE_REMINDERS && (
+        <span
+          className="absolute -translate-x-1/2 -translate-y-1/2 text-xs text-slate-400"
+          style={at(SEAT_RADIUS - 13 - (MAX_VISIBLE_REMINDERS / 2) * 8)}
+        >
+          +{seat.reminders.length - MAX_VISIBLE_REMINDERS}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Marker({
+  title,
+  letter,
+  className,
+}: {
+  title: string;
+  letter: string;
+  className: string;
+}) {
+  return (
+    <span
+      title={title}
+      aria-label={title}
+      className={`flex h-4 w-4 items-center justify-center rounded-full text-[0.6rem] font-bold text-white ${className}`}
+    >
+      {letter}
+    </span>
+  );
+}

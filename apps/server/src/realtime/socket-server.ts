@@ -2,13 +2,18 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import {
   INVALID_SESSION_ERROR,
+  addReminderPayloadSchema,
   assignRolePayloadSchema,
   exportScriptPayloadSchema,
   kickPayloadSchema,
   loadEditionPayloadSchema,
   loadScriptPayloadSchema,
+  removeReminderPayloadSchema,
   reorderSeatsPayloadSchema,
   roomLibraryPayloadSchema,
+  setAlignmentPayloadSchema,
+  setAlivePayloadSchema,
+  setStatusPayloadSchema,
   setTokensPayloadSchema,
   type Ack,
   type AckResponse,
@@ -185,6 +190,37 @@ export function attachSocketServer(
       respond(ack, () => {
         const options = parsePayload(exportScriptPayloadSchema, payload ?? {});
         return { data: rooms.setupFor(roomCode, playerId).exportScript(options) };
+      });
+    });
+
+    socket.on('grimoire:setAlive', (payload, ack) => {
+      setupAction(ack, (setup) => {
+        const { seatId, alive } = parsePayload(setAlivePayloadSchema, payload);
+        setup.setAlive(seatId, alive);
+      });
+    });
+    socket.on('grimoire:setStatus', (payload, ack) => {
+      setupAction(ack, (setup) => {
+        const { seatId, ...status } = parsePayload(setStatusPayloadSchema, payload);
+        setup.setStatus(seatId, status);
+      });
+    });
+    socket.on('grimoire:setAlignment', (payload, ack) => {
+      setupAction(ack, (setup) => {
+        const { seatId, alignment } = parsePayload(setAlignmentPayloadSchema, payload);
+        setup.setAlignment(seatId, alignment);
+      });
+    });
+    socket.on('grimoire:addReminder', (payload, ack) => {
+      setupAction(ack, (setup) => {
+        const { seatId, roleId, text } = parsePayload(addReminderPayloadSchema, payload);
+        setup.addReminder(seatId, roleId, text);
+      });
+    });
+    socket.on('grimoire:removeReminder', (payload, ack) => {
+      setupAction(ack, (setup) => {
+        const { seatId, reminderId } = parsePayload(removeReminderPayloadSchema, payload);
+        setup.removeReminder(seatId, reminderId);
       });
     });
 

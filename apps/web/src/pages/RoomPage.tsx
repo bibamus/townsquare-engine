@@ -9,7 +9,9 @@ import {
 } from '@townsquare/shared';
 import { LobbyView } from '../components/LobbyView.js';
 import { MyCharacter, RoleLine, ScriptSheet } from '../components/ScriptSheet.js';
+import { SeatEditor } from '../components/SeatEditor.js';
 import { SetupPanel, type SetupResult } from '../components/SetupPanel.js';
+import { TownSquare } from '../components/TownSquare.js';
 import { Button, Card, ErrorMessage, TextField } from '../components/ui.js';
 import { ApiError, api } from '../lib/api.js';
 import { navigate, roomPath } from '../lib/router.js';
@@ -110,14 +112,16 @@ function ConnectedRoom({
 
   return (
     <div className="flex w-full flex-col gap-4">
-      <LobbyView
-        state={state}
-        selfId={session.playerId}
-        status={connection.status}
-        shareUrl={`${window.location.origin}${roomPath(session.roomCode)}`}
-        onLeave={() => void run(connection.leave)}
-        onKick={(playerId) => void run(() => connection.kick(playerId))}
-      />
+      <div className="mx-auto w-full max-w-3xl">
+        <LobbyView
+          state={state}
+          selfId={session.playerId}
+          status={connection.status}
+          shareUrl={`${window.location.origin}${roomPath(session.roomCode)}`}
+          onLeave={() => void run(connection.leave)}
+          onKick={(playerId) => void run(() => connection.kick(playerId))}
+        />
+      </div>
       <ErrorMessage>{actionError}</ErrorMessage>
       <RoomSetup
         state={state}
@@ -142,29 +146,68 @@ function RoomSetup({
 }) {
   const { setup } = state;
   const isStoryteller = state.storytellerId === selfId;
-  const ownRoleId = setup.seats.find((s) => s.playerId === selfId)?.roleId;
-  const ownRole = setup.script?.roles.find((r) => r.id === ownRoleId);
+  const ownSeat = setup.seats.find((s) => s.playerId === selfId);
+  const ownRole = setup.script?.roles.find((r) => r.id === ownSeat?.roleId);
+  const [selectedSeatId, setSelectedSeatId] = useState<string>();
+  const selected = setup.seats.some((s) => s.id === selectedSeatId) ? selectedSeatId : undefined;
 
   return (
     <>
-      {isStoryteller ? (
-        <SetupPanel state={state} actions={connection.setup} onResult={onResult} />
-      ) : (
-        setup.script && <MyCharacter role={ownRole} />
+      {setup.seats.length > 0 && (
+        <div className="grid w-full items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <TownSquare
+            state={state}
+            selfId={selfId}
+            selectedSeatId={selected}
+            onSelectSeat={
+              isStoryteller
+                ? (id) => setSelectedSeatId((current) => (current === id ? undefined : id))
+                : undefined
+            }
+          />
+          <div className="flex flex-col gap-4">
+            {isStoryteller ? (
+              selected ? (
+                <SeatEditor
+                  state={state}
+                  seatId={selected}
+                  actions={{
+                    grimoire: connection.grimoire,
+                    assignRole: connection.setup.assignRole,
+                  }}
+                  onResult={onResult}
+                />
+              ) : (
+                <p className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 text-sm text-slate-400">
+                  Select a seat in the town square to edit its grimoire.
+                </p>
+              )
+            ) : (
+              setup.script && (
+                <MyCharacter
+                  role={ownRole}
+                  alignment={ownSeat?.alignment}
+                  alive={ownSeat?.alive ?? true}
+                />
+              )
+            )}
+            {setup.tokens.length > 0 && (
+              <section
+                className="rounded-xl border border-slate-800 bg-slate-900/60 p-4"
+                aria-label="In play"
+              >
+                <h2 className="mb-2 text-sm uppercase tracking-widest text-slate-400">In play</h2>
+                <ul>
+                  {setup.tokens.map((t) => (
+                    <RoleLine key={t.id} role={t} />
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+        </div>
       )}
-      {setup.tokens.length > 0 && (
-        <section
-          className="rounded-xl border border-slate-800 bg-slate-900/60 p-6"
-          aria-label="In play"
-        >
-          <h2 className="mb-2 text-sm uppercase tracking-widest text-slate-400">In play</h2>
-          <ul>
-            {setup.tokens.map((t) => (
-              <RoleLine key={t.id} role={t} />
-            ))}
-          </ul>
-        </section>
-      )}
+      {isStoryteller && <SetupPanel state={state} actions={connection.setup} onResult={onResult} />}
       {setup.script ? (
         <ScriptSheet script={setup.script} />
       ) : (

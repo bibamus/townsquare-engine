@@ -11,15 +11,22 @@ const library = parseRoleLibrary(
     name: 'Test',
     editions: [{ id: 'ed', name: 'Edition', roles: ['t1', 't2', 't3', 'o1', 'm1', 'd1'] }],
     roles: [
-      { id: 't1', name: 'T1', team: 'townsfolk', ability: '' },
+      { id: 't1', name: 'T1', team: 'townsfolk', ability: '', reminders: ['Wrong'] },
       { id: 't2', name: 'T2', team: 'townsfolk', ability: '' },
       { id: 't3', name: 'T3', team: 'townsfolk', ability: '' },
       { id: 't4', name: 'T4', team: 'townsfolk', ability: '', special: sel('bag-disabled') },
       { id: 'o1', name: 'O1', team: 'outsider', ability: '', setup: true },
-      { id: 'm1', name: 'M1', team: 'minion', ability: '' },
+      { id: 'm1', name: 'M1', team: 'minion', ability: '', remindersGlobal: ['Global'] },
       { id: 'd1', name: 'D1', team: 'demon', ability: '' },
       { id: 'd2', name: 'D2', team: 'demon', ability: '', special: sel('bag-duplicate') },
-      { id: 'tr', name: 'Traveller', team: 'traveller', ability: '' },
+      {
+        id: 'tr',
+        name: 'Traveller',
+        team: 'traveller',
+        ability: '',
+        reminders: ['Public'],
+        special: [{ type: 'reminder', name: 'public' }],
+      },
       { id: 'fab', name: 'Fabled', team: 'fabled', ability: '' },
     ],
   },
@@ -187,5 +194,58 @@ describe('GameSetup', () => {
     setup.loadScript([{ id: '_meta', name: 'X' }, 't1', 'm1']);
     expect(setup.exportScript({})).toEqual([{ id: '_meta', name: 'X' }, 't1', 'm1']);
     expect(setup.exportScript({ mode: 'full' })[1]).toMatchObject({ id: 't1', name: 'T1' });
+  });
+
+  it('tracks life, alignment and drunk/poisoned markers', () => {
+    const { setup, ids, seatIds } = create(3);
+    setup.loadScript(['t1', 'm1', 'd1', 'tr']);
+    const [a, b] = seatIds();
+    setup.assignRole(a!, 't1');
+    setup.setAlive(a!, false);
+    setup.setAlignment(a!, 'evil');
+    setup.setStatus(b!, { poisoned: true });
+
+    const st = setup.view('st', true).seats;
+    expect(st[0]).toMatchObject({ alive: false, alignment: 'evil', drunk: false });
+    expect(st[1]).toMatchObject({ alive: true, poisoned: true });
+
+    const own = setup.view(ids[0]!, false).seats;
+    expect(own[0]).toMatchObject({ roleId: 't1', alive: false, alignment: 'evil' });
+    expect(own[1]).toEqual({ id: b, playerId: ids[1], alive: true, reminders: [] });
+    expect(setup.view(ids[1]!, false).seats[0]).toEqual({
+      id: a,
+      playerId: ids[0],
+      alive: false,
+      reminders: [],
+    });
+
+    setup.assignRole(a!, 'm1');
+    expect(setup.view('st', true).seats[0]?.alignment).toBeUndefined();
+    expect(code(() => setup.setAlive('nope', true))).toBe('SEAT_NOT_FOUND');
+  });
+
+  it('places reminders and shows only public ones to players', () => {
+    const { setup, ids, seatIds } = create(3);
+    setup.loadScript(['t1', 'm1', 'd1', 'tr']);
+    const [a] = seatIds();
+    const wrong = setup.addReminder(a!, 't1', 'Wrong');
+    setup.addReminder(a!, 'M1', 'Global');
+    setup.addReminder(a!, 'tr', 'Public');
+    setup.addReminder(a!, null, 'Note');
+    expect(code(() => setup.addReminder(a!, 't1', 'Nope'))).toBe('VALIDATION_ERROR');
+    expect(code(() => setup.addReminder(a!, 'x', 'Wrong'))).toBe('ROLE_NOT_FOUND');
+
+    const texts = (viewer: string, st: boolean) =>
+      setup.view(viewer, st).seats[0]?.reminders.map((r) => r.text);
+    expect(texts('st', true)).toEqual(['Wrong', 'Global', 'Public', 'Note']);
+    expect(texts(ids[0]!, false)).toEqual(['Public']);
+    expect(setup.view('st', true).seats[0]?.reminders[1]?.roleId).toBe('m1');
+
+    setup.removeReminder(a!, wrong.id);
+    expect(texts('st', true)).toEqual(['Global', 'Public', 'Note']);
+    expect(code(() => setup.removeReminder(a!, wrong.id))).toBe('NOT_FOUND');
+
+    setup.loadScript(['t1', 'm1', 'd1']);
+    expect(texts('st', true)).toEqual(['Global', 'Note']);
   });
 });

@@ -3,11 +3,13 @@ import { io, type Socket } from 'socket.io-client';
 import {
   INVALID_SESSION_ERROR,
   type AckResponse,
+  type Alignment,
   type AssignRolePayload,
   type ClientToServerEvents,
   type ExportScriptPayload,
   type RoomState,
   type ServerToClientEvents,
+  type SetStatusPayload,
   type SessionEndReason,
   type SessionInfo,
 } from '@townsquare/shared';
@@ -24,6 +26,7 @@ export interface RoomConnection {
   leave: () => Promise<AckResponse>;
   kick: (playerId: string) => Promise<AckResponse>;
   setup: SetupActions;
+  grimoire: GrimoireActions;
 }
 
 /** Storyteller-only setup actions. */
@@ -36,6 +39,15 @@ export interface SetupActions {
   randomize: () => Promise<AckResponse>;
   setTokens: (roleIds: string[]) => Promise<AckResponse>;
   exportScript: (options?: ExportScriptPayload) => Promise<AckResponse<unknown[]>>;
+}
+
+/** Storyteller-only grimoire actions. */
+export interface GrimoireActions {
+  setAlive: (seatId: string, alive: boolean) => Promise<AckResponse>;
+  setStatus: (seatId: string, status: Omit<SetStatusPayload, 'seatId'>) => Promise<AckResponse>;
+  setAlignment: (seatId: string, alignment: Alignment | null) => Promise<AckResponse>;
+  addReminder: (seatId: string, roleId: string | null, text: string) => Promise<AckResponse>;
+  removeReminder: (seatId: string, reminderId: string) => Promise<AckResponse>;
 }
 
 const notConnected: Extract<AckResponse, { ok: false }> = {
@@ -107,13 +119,17 @@ export function useRoomConnection(
     [],
   );
 
-  const setup = useMemo<SetupActions>(() => {
-    const emit = <T = undefined>(event: keyof ClientToServerEvents, ...args: unknown[]) =>
+  const emit = useCallback(
+    <T = undefined>(event: keyof ClientToServerEvents, ...args: unknown[]) =>
       new Promise<AckResponse<T>>((resolve) => {
         const socket = socketRef.current;
         if (!socket?.connected) return resolve(notConnected);
         (socket.emit as (event: string, ...rest: unknown[]) => void)(event, ...args, resolve);
-      });
+      }),
+    [],
+  );
+
+  const setup = useMemo<SetupActions>(() => {
     return {
       loadScript: (script) => emit('setup:loadScript', { script }),
       loadEdition: (editionId) => emit('setup:loadEdition', { editionId }),
@@ -124,7 +140,19 @@ export function useRoomConnection(
       setTokens: (roleIds) => emit('setup:setTokens', { roleIds }),
       exportScript: (options = {}) => emit<unknown[]>('setup:exportScript', options),
     };
-  }, []);
+  }, [emit]);
 
-  return { status, state, endReason, leave, kick, setup };
+  const grimoire = useMemo<GrimoireActions>(
+    () => ({
+      setAlive: (seatId, alive) => emit('grimoire:setAlive', { seatId, alive }),
+      setStatus: (seatId, status) => emit('grimoire:setStatus', { seatId, ...status }),
+      setAlignment: (seatId, alignment) => emit('grimoire:setAlignment', { seatId, alignment }),
+      addReminder: (seatId, roleId, text) => emit('grimoire:addReminder', { seatId, roleId, text }),
+      removeReminder: (seatId, reminderId) =>
+        emit('grimoire:removeReminder', { seatId, reminderId }),
+    }),
+    [emit],
+  );
+
+  return { status, state, endReason, leave, kick, setup, grimoire };
 }

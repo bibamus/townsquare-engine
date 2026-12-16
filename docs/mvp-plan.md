@@ -410,13 +410,13 @@ interface VoiceState {
 - [x] Visibility filter: players receive only their own role (travellers are public)
 
 ### Milestone 3 — Town square & grimoire UI (≈3–4 days)
-- [ ] Circular seating layout with tokens (generic visuals)
-- [ ] Player view: own role card, ability text, alive/dead state of everyone
-- [ ] Storyteller grimoire: all roles, reminder tokens, drunk/poisoned, kill/revive
-- [ ] Character sheet (script overview) available to all players: `_meta` logo/name/
+- [x] Circular seating layout with tokens (generic visuals)
+- [x] Player view: own role card, ability text, alive/dead state of everyone
+- [x] Storyteller grimoire: all roles, reminder tokens, drunk/poisoned, kill/revive
+- [x] Character sheet (script overview) available to all players: `_meta` logo/name/
       author, bootlegger rules, jinxes, almanac link, `*bold*` / `:reminder:` rendering
-- [ ] Token images from `image` (string/array, alignment flip) with generic fallback
-- [ ] Reminder tokens from `reminders` + `remindersGlobal`; `public` reminders visible
+- [x] Token images from `image` (string/array, alignment flip) with generic fallback
+- [x] Reminder tokens from `reminders` + `remindersGlobal`; `public` reminders visible
       to all
 
 ### Milestone 4 — Game flow: nights & days (≈3–4 days)

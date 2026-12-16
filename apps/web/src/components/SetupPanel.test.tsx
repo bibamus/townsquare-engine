@@ -43,8 +43,8 @@ const state: RoomState = {
       },
     },
     seats: [
-      { id: 's1', playerId: 'a', roleId: 'alpha' },
-      { id: 's2', playerId: 'b' },
+      { id: 's1', playerId: 'a', roleId: 'alpha', alive: true, reminders: [] },
+      { id: 's2', playerId: 'b', alive: true, reminders: [] },
     ],
     tokens: [],
     distribution: null,
@@ -166,10 +166,41 @@ describe('ScriptSheet', () => {
     expect(screen.getByText('BETA', { selector: 'li' })).toBeTruthy();
   });
 
+  it('renders _meta logo, almanac link and rich text', () => {
+    const script = {
+      ...state.setup.script!,
+      meta: {
+        id: '_meta' as const,
+        name: 'Logo Script',
+        logo: 'https://example.com/logo.png',
+        hideTitle: true,
+        almanac: 'javascript:alert(1)',
+        bootlegger: ['Rule with *bold* text'],
+      },
+    };
+    const { container, rerender } = render(<ScriptSheet script={script} />);
+    expect(container.querySelector('img[src="https://example.com/logo.png"]')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Logo Script' }).className).toBe('sr-only');
+    expect(screen.queryByRole('link', { name: 'Almanac' })).toBeNull();
+    expect(screen.getByText('bold', { selector: 'strong' })).toBeTruthy();
+
+    rerender(
+      <ScriptSheet
+        script={{ ...script, meta: { ...script.meta, almanac: 'https://a.example/' } }}
+      />,
+    );
+    expect(screen.getByRole('link', { name: 'Almanac' }).getAttribute('href')).toBe(
+      'https://a.example/',
+    );
+  });
+
   it('shows the own character or a waiting message', () => {
-    const { rerender } = render(<MyCharacter role={roles[0]} />);
+    const { rerender } = render(<MyCharacter role={roles[0]} alive />);
     expect(screen.getByText('alpha ability')).toBeTruthy();
-    rerender(<MyCharacter role={undefined} />);
+    expect(screen.getByTestId('own-status').textContent).toBe('Townsfolk · Good');
+    rerender(<MyCharacter role={roles[0]} alignment="evil" alive={false} />);
+    expect(screen.getByTestId('own-status').textContent).toBe('Townsfolk · Evil · Dead');
+    rerender(<MyCharacter role={undefined} alive />);
     expect(screen.getByText(/not assigned your character/)).toBeTruthy();
   });
 });

@@ -195,8 +195,11 @@ describe('socket server', () => {
       for (const name of players) sessions.push(await joinRoom(st.roomCode, name));
       const stSocket = connect(st.sessionToken);
       const sockets = sessions.map((s) => connect(s.sessionToken));
-      await nextState(stSocket, (s) => connectedNames(s).length === players.length + 1);
-      return { st, stSocket, sessions, sockets };
+      const state = await nextState(
+        stSocket,
+        (s) => connectedNames(s).length === players.length + 1,
+      );
+      return { st, stSocket, sessions, sockets, state };
     }
 
     it('lets only the storyteller change the setup', async () => {
@@ -245,6 +248,33 @@ describe('socket server', () => {
         expect(visible).toHaveLength(1);
         expect(visible[0]?.playerId).toBe(sessions[i]!.playerId);
       });
+    });
+
+    it('broadcasts deaths but keeps grimoire markers secret', async () => {
+      const { stSocket, sessions, sockets, state } = await seatedRoom(['Alice']);
+      const alice = sockets[0]!;
+      const seatId = state.setup.seats[0]!.id;
+      expect(await emit(alice, 'grimoire:setAlive', { seatId, alive: false })).toMatchObject({
+        ok: false,
+        error: { code: 'FORBIDDEN' },
+      });
+
+      expect(await emit(stSocket, 'grimoire:setStatus', { seatId, poisoned: true })).toEqual({
+        ok: true,
+      });
+      const dead = nextState(alice, (s) => s.setup.seats[0]?.alive === false);
+      expect(await emit(stSocket, 'grimoire:setAlive', { seatId, alive: false })).toEqual({
+        ok: true,
+      });
+      expect((await dead).setup.seats[0]).toEqual({
+        id: seatId,
+        playerId: sessions[0]!.playerId,
+        alive: false,
+        reminders: [],
+      });
+      expect(
+        await emit(stSocket, 'grimoire:addReminder', { seatId, roleId: null, text: '' }),
+      ).toMatchObject({ ok: false, error: { code: 'VALIDATION_ERROR' } });
     });
 
     it('exports the loaded script through the ack', async () => {

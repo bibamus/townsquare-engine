@@ -1,21 +1,27 @@
 import { randomInt as cryptoRandomInt, randomUUID } from 'node:crypto';
 import {
   BAG_TEAMS,
+  MAX_REMINDERS_PER_SEAT,
   META_ID,
   SEAT_TEAMS,
   TOKEN_TEAMS,
   exportScript,
+  hasPublicReminders,
   hasSpecial,
+  isRoleReminder,
   lookupDistribution,
   parseRoleLibrary,
   resolveScript,
   teamAlignment,
+  type Alignment,
   type BagTeam,
   type LibraryInfo,
   type LibraryLayer,
+  type ReminderToken,
   type ResolvedRole,
   type ResolvedScript,
   type RoleCatalog,
+  type SeatView,
   type SetupTable,
   type SetupView,
   type TeamDistribution,
@@ -35,7 +41,23 @@ interface Seat {
   id: string;
   playerId: string;
   roleId: string | undefined;
+  alive: boolean;
+  alignment: Alignment | undefined;
+  drunk: boolean;
+  poisoned: boolean;
+  reminders: ReminderToken[];
 }
+
+const newSeat = (playerId: string): Seat => ({
+  id: randomUUID(),
+  playerId,
+  roleId: undefined,
+  alive: true,
+  alignment: undefined,
+  drunk: false,
+  poisoned: false,
+  reminders: [],
+});
 
 interface RoomLibrary {
   layer: LibraryLayer;
@@ -67,7 +89,7 @@ export class GameSetup {
 
   addSeat(playerId: string): void {
     if (this.seats.some((s) => s.playerId === playerId)) return;
-    this.seats.push({ id: randomUUID(), playerId, roleId: undefined });
+    this.seats.push(newSeat(playerId));
   }
 
   removeSeat(playerId: string): void {
@@ -140,9 +162,12 @@ export class GameSetup {
     this.script = script;
     const onScript = new Set(script.roles.map((r) => r.id));
     for (const seat of this.seats) {
-      if (seat.roleId && !onScript.has(seat.roleId)) seat.roleId = undefined;
+      if (seat.roleId && !onScript.has(seat.roleId)) this.setSeatRole(seat, undefined);
     }
     this.tokenIds = this.tokenIds.filter((id) => this.findToken(id));
+    for (const seat of this.seats) {
+      seat.reminders = seat.reminders.filter((r) => r.roleId === null || this.findRole(r.roleId));
+    }
   }
 
   exportScript(options: { mode?: 'original' | 'full'; strict?: boolean }): unknown[] {
@@ -155,17 +180,22 @@ export class GameSetup {
   // -------------------------------------------------------------------------
 
   assignRole(seatId: string, roleId: string | null): void {
-    const seat = this.seats.find((s) => s.id === seatId);
-    if (!seat) throw new AppError('SEAT_NOT_FOUND', 'Seat not found');
+    const seat = this.getSeat(seatId);
     if (roleId === null) {
-      seat.roleId = undefined;
+      this.setSeatRole(seat, undefined);
       return;
     }
     const role = this.findScriptRole(roleId);
     if (!role || !SEAT_TEAMS.includes(role.team)) {
       throw new AppError('ROLE_NOT_FOUND', 'This character is not on the script');
     }
-    seat.roleId = role.id;
+    this.setSeatRole(seat, role.id);
+  }
+
+  /** A new character starts with its team's default alignment. */
+  private setSeatRole(seat: Seat, roleId: string | undefined): void {
+    if (seat.roleId !== roleId) seat.alignment = undefined;
+    seat.roleId = roleId;
   }
 
   /** Fills every non-traveller seat from a randomly drawn bag that matches the setup table. */
@@ -180,7 +210,7 @@ export class GameSetup {
     const bag = this.drawBag(distribution);
     this.shuffle(bag);
     seats.forEach((seat, index) => {
-      seat.roleId = bag[index]?.id;
+      this.setSeatRole(seat, bag[index]?.id);
     });
   }
 
@@ -241,6 +271,65 @@ export class GameSetup {
     this.tokenIds = ids;
   }
 
+  // -------------------------------------------------------------------------
+  // Grimoire
+  // -------------------------------------------------------------------------
+
+  setAlive(seatId: string, alive: boolean): void {
+    this.getSeat(seatId).alive = alive;
+  }
+
+  setStatus(seatId: string, status: { drunk?: boolean; poisoned?: boolean }): void {
+    const seat = this.getSeat(seatId);
+    if (status.drunk !== undefined) seat.drunk = status.drunk;
+    if (status.poisoned !== undefined) seat.poisoned = status.poisoned;
+  }
+
+  setAlignment(seatId: string, alignment: Alignment | null): void {
+    this.getSeat(seatId).alignment = alignment ?? undefined;
+  }
+
+  /** Places a reminder of a character on the script (or in play), or a custom note. */
+  addReminder(seatId: string, roleId: string | null, text: string): ReminderToken {
+    const seat = this.getSeat(seatId);
+    if (seat.reminders.length >= MAX_REMINDERS_PER_SEAT) {
+      throw new AppError(
+        'VALIDATION_ERROR',
+        `A seat can hold at most ${MAX_REMINDERS_PER_SEAT} reminders`,
+      );
+    }
+    let canonical: string | null = null;
+    if (roleId !== null) {
+      const role = this.findRole(roleId);
+      if (!role) throw new AppError('ROLE_NOT_FOUND', 'This character is not on the script');
+      if (!isRoleReminder(role, text)) {
+        throw new AppError('VALIDATION_ERROR', `"${role.name}" has no reminder "${text}"`);
+      }
+      canonical = role.id;
+    }
+    const reminder = { id: randomUUID(), roleId: canonical, text };
+    seat.reminders.push(reminder);
+    return reminder;
+  }
+
+  removeReminder(seatId: string, reminderId: string): void {
+    const seat = this.getSeat(seatId);
+    const before = seat.reminders.length;
+    seat.reminders = seat.reminders.filter((r) => r.id !== reminderId);
+    if (seat.reminders.length === before) throw new AppError('NOT_FOUND', 'Reminder not found');
+  }
+
+  private getSeat(seatId: string): Seat {
+    const seat = this.seats.find((s) => s.id === seatId);
+    if (!seat) throw new AppError('SEAT_NOT_FOUND', 'Seat not found');
+    return seat;
+  }
+
+  /** A character on the script, or a fabled / loric in play. */
+  private findRole(id: string): ResolvedRole | undefined {
+    return this.findScriptRole(id) ?? this.findToken(id);
+  }
+
   private findScriptRole(id: string): ResolvedRole | undefined {
     const canonical = this.catalog.canonicalId(id);
     return this.script?.roles.find((r) => r.id === canonical);
@@ -279,13 +368,7 @@ export class GameSetup {
             nightOrder: script.nightOrder,
           }
         : null,
-      seats: this.seats.map((seat) => {
-        const visible =
-          isStoryteller || seat.playerId === viewerId || this.seatTeam(seat) === 'traveller';
-        return visible && seat.roleId
-          ? { id: seat.id, playerId: seat.playerId, roleId: seat.roleId }
-          : { id: seat.id, playerId: seat.playerId };
-      }),
+      seats: this.seats.map((seat) => this.seatView(seat, viewerId, isStoryteller)),
       tokens: this.tokenIds.flatMap((id) => this.findToken(id) ?? []),
       distribution,
     };
@@ -296,6 +379,31 @@ export class GameSetup {
         assignmentWarnings: this.assignmentWarnings(distribution),
         roomLibrary: this.roomLibrary?.info ?? null,
       };
+    }
+    return view;
+  }
+
+  private seatView(seat: Seat, viewerId: string, isStoryteller: boolean): SeatView {
+    const own = seat.playerId === viewerId;
+    const view: SeatView = {
+      id: seat.id,
+      playerId: seat.playerId,
+      alive: seat.alive,
+      reminders: [],
+    };
+    if (seat.roleId && (isStoryteller || own || this.seatTeam(seat) === 'traveller')) {
+      view.roleId = seat.roleId;
+    }
+    if (seat.alignment && (isStoryteller || own)) view.alignment = seat.alignment;
+    if (isStoryteller) {
+      view.reminders = seat.reminders.map((r) => ({ ...r }));
+      view.drunk = seat.drunk;
+      view.poisoned = seat.poisoned;
+    } else {
+      view.reminders = seat.reminders.filter((r) => {
+        const role = r.roleId === null ? undefined : this.findRole(r.roleId);
+        return role !== undefined && hasPublicReminders(role);
+      });
     }
     return view;
   }

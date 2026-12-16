@@ -1,0 +1,163 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ResolvedRole, RoomState } from '@townsquare/shared';
+import type { GrimoireActions } from '../lib/useRoomConnection.js';
+import { RichText } from './RichText.js';
+import { SeatEditor } from './SeatEditor.js';
+import { Token } from './Token.js';
+import { TownSquare } from './TownSquare.js';
+
+afterEach(cleanup);
+
+const role = (id: string, team: ResolvedRole['team'], extra: Partial<ResolvedRole> = {}) =>
+  ({ id, name: id.toUpperCase(), team, ability: '', source: 'demo', ...extra }) as ResolvedRole;
+
+const roles = [
+  role('alpha', 'townsfolk', { reminders: ['Alpha mark'], image: ['a.png', 'a-evil.png'] }),
+  role('beta', 'minion', { remindersGlobal: ['Beta global'] }),
+  role('wanderer', 'traveller', { reminders: ['Seen'] }),
+];
+
+function makeState(overrides: Partial<RoomState['setup']> = {}): RoomState {
+  return {
+    code: 'ABC234',
+    storytellerId: 'st',
+    maxPlayers: 20,
+    participants: [
+      { id: 'st', name: 'Story', role: 'storyteller', connected: true },
+      { id: 'a', name: 'Alice', role: 'player', connected: true },
+      { id: 'b', name: 'Bob', role: 'player', connected: true },
+    ],
+    setup: {
+      script: {
+        meta: { id: '_meta', name: 'Test Script' },
+        roles,
+        jinxes: [],
+        nightOrder: { firstNight: [], otherNight: [] },
+      },
+      seats: [
+        {
+          id: 's1',
+          playerId: 'a',
+          roleId: 'alpha',
+          alignment: 'evil',
+          alive: true,
+          drunk: true,
+          poisoned: false,
+          reminders: [{ id: 'r1', roleId: 'beta', text: 'Beta global' }],
+        },
+        { id: 's2', playerId: 'b', alive: false, reminders: [] },
+      ],
+      tokens: [],
+      distribution: null,
+      ...overrides,
+    },
+  };
+}
+
+describe('RichText', () => {
+  it('renders bold text and reminder icons', () => {
+    const { container } = render(<RichText text="Wake *the Demon*, mark :reminder: then sleep" />);
+    expect(container.querySelector('strong')?.textContent).toBe('the Demon');
+    expect(screen.getByRole('img', { name: 'reminder token' })).toBeTruthy();
+    expect(container.textContent).toBe('Wake the Demon, mark  then sleep');
+  });
+});
+
+describe('Token', () => {
+  it('uses the alignment-specific image and falls back to initials', () => {
+    const { container, rerender } = render(<Token role={roles[0]} alignment="evil" />);
+    const img = container.querySelector('img')!;
+    expect(img.getAttribute('src')).toBe('a-evil.png');
+    fireEvent.error(img);
+    expect(container.textContent).toBe('AL');
+    rerender(<Token role={undefined} />);
+    expect(container.textContent).toBe('?');
+  });
+});
+
+describe('TownSquare', () => {
+  it('seats everyone around the circle with life state and markers', () => {
+    const onSelect = vi.fn();
+    render(<TownSquare state={makeState()} selfId="st" onSelectSeat={onSelect} />);
+    expect(screen.getByTestId('alive-count').textContent).toBe('1 / 2 alive');
+    const alice = screen.getByRole('button', { name: 'Alice, ALPHA' });
+    expect(within(alice).getByLabelText('Drunk')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Bob, dead' })).toBeTruthy();
+    expect(screen.getByTitle('BETA: Beta global')).toBeTruthy();
+    fireEvent.click(alice);
+    expect(onSelect).toHaveBeenCalledWith('s1');
+  });
+
+  it('is read-only for players', () => {
+    render(<TownSquare state={makeState()} selfId="b" />);
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByRole('group', { name: 'Bob, dead' })).toBeTruthy();
+  });
+});
+
+describe('SeatEditor', () => {
+  function renderEditor() {
+    const ok = () => Promise.resolve({ ok: true as const });
+    const grimoire: GrimoireActions = {
+      setAlive: vi.fn(ok),
+      setStatus: vi.fn(ok),
+      setAlignment: vi.fn(ok),
+      addReminder: vi.fn(ok),
+      removeReminder: vi.fn(ok),
+    };
+    const assignRole = vi.fn(ok);
+    const onResult = vi.fn();
+    render(
+      <SeatEditor
+        state={makeState()}
+        seatId="s1"
+        actions={{ grimoire, assignRole }}
+        onResult={onResult}
+      />,
+    );
+    return { grimoire, assignRole, onResult };
+  }
+
+  it('kills, marks and changes alignment', async () => {
+    const { grimoire } = renderEditor();
+    fireEvent.click(screen.getByRole('button', { name: 'Kill' }));
+    await waitFor(() => expect(grimoire.setAlive).toHaveBeenCalledWith('s1', false));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Poisoned' }));
+    await waitFor(() => expect(grimoire.setStatus).toHaveBeenCalledWith('s1', { poisoned: true }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Alignment' }), {
+      target: { value: '' },
+    });
+    await waitFor(() => expect(grimoire.setAlignment).toHaveBeenCalledWith('s1', null));
+  });
+
+  it('adds reminders of characters in play, global ones and custom notes', async () => {
+    const { grimoire } = renderEditor();
+    const picker = screen.getByRole('combobox', { name: 'Reminder token' });
+    const labels = within(picker)
+      .getAllByRole('option')
+      .map((o) => o.textContent);
+    expect(labels).toEqual([
+      'Choose a reminder…',
+      'ALPHA: Alpha mark',
+      'BETA: Beta global',
+      'Custom note…',
+    ]);
+
+    fireEvent.change(picker, { target: { value: 'alpha|Alpha mark' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(grimoire.addReminder).toHaveBeenCalledWith('s1', 'alpha', 'Alpha mark'),
+    );
+
+    fireEvent.change(picker, { target: { value: '__custom__' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Custom reminder' }), {
+      target: { value: ' Note ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(grimoire.addReminder).toHaveBeenCalledWith('s1', null, 'Note'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove reminder Beta global' }));
+    await waitFor(() => expect(grimoire.removeReminder).toHaveBeenCalledWith('s1', 'r1'));
+  });
+});
