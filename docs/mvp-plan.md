@@ -470,6 +470,9 @@ interface VoiceState {
       (ID-only, `_meta` with night order, full homebrew, travellers/fabled/loric, jinxes,
       specials, legacy IDs) → parse, resolve, export, re-validate against official schema
 - [ ] Guard test: no character IDs/names in source code (lint rule / grep in CI)
+- [x] Multi-client integration tests (`pnpm test:integration`, `apps/server/test/integration`):
+      a real server with Socket.IO clients for 1 storyteller + 5–6 players plays full games
+      (good and evil wins, reconnects, permissions), checking every player view for leaks
 - [ ] Playwright E2E: 1 storyteller + 5 players complete a game (fake media devices
       via `--use-fake-device-for-media-stream`)
 - [ ] Voice load test: ~20 participants in one game (LiveKit CLI `load-test`)
