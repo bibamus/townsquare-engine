@@ -3,12 +3,15 @@ import {
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
   RoleCatalog,
+  type ChatMessage,
   type ParticipantRole,
   type RoomState,
   type RoomSummary,
+  type SendChatPayload,
   type SessionInfo,
   type SetupTable,
 } from '@townsquare/shared';
+import { ChatLog } from '../chat/chat-log.js';
 import { AppError } from '../errors.js';
 import { GameFlow, type Actor, type Scheduler } from '../game/game-flow.js';
 import { GameSetup, type RandomInt } from '../game/game-setup.js';
@@ -30,6 +33,13 @@ interface RoomRecord {
   players: Map<string, PlayerRecord>;
   setup: GameSetup;
   game: GameFlow;
+  chat: ChatLog;
+}
+
+export interface ChatDelivery {
+  message: ChatMessage;
+  /** `room` for the town chat, otherwise the players who may read the whisper. */
+  audience: 'room' | string[];
 }
 
 export interface SessionRef {
@@ -87,6 +97,7 @@ export class RoomManager {
         scheduler: this.options.scheduler,
         onChange: () => this.changeListener?.(code),
       }),
+      chat: new ChatLog(),
     });
     return this.registerSession(code, storyteller);
   }
@@ -173,6 +184,47 @@ export class RoomManager {
       game: room.game,
       actor: { playerId: actorId, isStoryteller: room.storytellerId === actorId },
     };
+  }
+
+  /** Posts to the town chat or whispers to one other participant. */
+  sendChat(roomCode: string, senderId: string, payload: SendChatPayload): ChatDelivery {
+    const room = this.requireRoom(roomCode);
+    const sender = this.requirePlayer(roomCode, senderId);
+    const text = payload.text.trim();
+    if (!text) throw new AppError('VALIDATION_ERROR', 'Message is empty');
+    const context = { text, phase: room.game.currentPhase, round: room.game.currentRound };
+    if (payload.recipientId === undefined) {
+      const message = room.chat.post({
+        channel: 'public',
+        senderId,
+        senderName: sender.name,
+        ...context,
+      });
+      return { message, audience: 'room' };
+    }
+    if (payload.recipientId === senderId) {
+      throw new AppError('NOT_ALLOWED', 'You cannot whisper to yourself');
+    }
+    const recipient = room.players.get(payload.recipientId);
+    if (!recipient) throw new AppError('PLAYER_NOT_FOUND', 'Player not found');
+    const message = room.chat.post({
+      channel: 'whisper',
+      senderId,
+      senderName: sender.name,
+      recipientId: recipient.id,
+      recipientName: recipient.name,
+      ...context,
+    });
+    return {
+      message,
+      audience: [...new Set([senderId, recipient.id, room.storytellerId])],
+    };
+  }
+
+  /** Chat messages `viewerId` may read, oldest first. */
+  chatHistory(roomCode: string, viewerId: string): ChatMessage[] {
+    const room = this.requireRoom(roomCode);
+    return room.chat.visibleTo(viewerId, viewerId === room.storytellerId);
   }
 
   private requireStoryteller(roomCode: string, actorId: string): RoomRecord {

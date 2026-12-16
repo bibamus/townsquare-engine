@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
   INVALID_SESSION_ERROR,
+  MAX_CHAT_MESSAGES,
   type AckResponse,
   type Alignment,
   type AssignRolePayload,
+  type ChatMessage,
   type ClientToServerEvents,
   type ExportScriptPayload,
   type RoomState,
@@ -29,7 +31,13 @@ export interface RoomConnection {
   setup: SetupActions;
   grimoire: GrimoireActions;
   game: GameActions;
+  /** Town chat and the whispers this participant may read, oldest first. */
+  chat: ChatMessage[];
+  /** Town chat, or a whisper when `recipientId` is given. */
+  sendChat: SendChat;
 }
+
+export type SendChat = (text: string, recipientId?: string) => Promise<AckResponse>;
 
 /** Storyteller-only setup actions. */
 export interface SetupActions {
@@ -86,6 +94,7 @@ export function useRoomConnection(
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [state, setState] = useState<RoomState>();
   const [endReason, setEndReason] = useState<EndReason>();
+  const [chat, setChat] = useState<ChatMessage[]>([]);
   const socketRef = useRef<ClientSocket | null>(null);
   const onEndedRef = useRef(onEnded);
   useEffect(() => {
@@ -105,6 +114,13 @@ export function useRoomConnection(
 
     socket.on('connect', () => setStatus('connected'));
     socket.on('room:state', setState);
+    // The history is resent on every (re)connect and replaces what we had.
+    socket.on('chat:history', setChat);
+    socket.on('chat:message', (message) =>
+      setChat((prev) =>
+        prev.some((m) => m.id === message.id) ? prev : [...prev, message].slice(-MAX_CHAT_MESSAGES),
+      ),
+    );
     socket.on('session:ended', ({ reason }) => end(reason));
     socket.on('connect_error', (err) => {
       if (err.message === INVALID_SESSION_ERROR) end('invalid_session');
@@ -199,5 +215,11 @@ export function useRoomConnection(
     [emit],
   );
 
-  return { status, state, endReason, leave, kick, setup, grimoire, game };
+  const sendChat = useCallback<SendChat>(
+    (text, recipientId) =>
+      emit('chat:send', recipientId === undefined ? { text } : { text, recipientId }),
+    [emit],
+  );
+
+  return { status, state, endReason, leave, kick, setup, grimoire, game, chat, sendChat };
 }

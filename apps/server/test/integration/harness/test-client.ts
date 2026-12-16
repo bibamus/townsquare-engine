@@ -1,6 +1,7 @@
 import { io as connectSocket, type Socket } from 'socket.io-client';
 import type {
   AckResponse,
+  ChatMessage,
   ClientToServerEvents,
   ErrorCode,
   NominationView,
@@ -10,7 +11,7 @@ import type {
   SessionEndReason,
   SessionInfo,
 } from '@townsquare/shared';
-import { playerViewViolations } from './invariants.js';
+import { chatViolations, playerViewViolations } from './invariants.js';
 
 type ClientSocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 type EventName = keyof ClientToServerEvents;
@@ -46,6 +47,9 @@ export class TestClient {
   latest: RoomState | undefined;
   readonly history: RoomState[] = [];
   readonly endedReasons: SessionEndReason[] = [];
+  /** Chat messages received on the current connection (history + live), oldest first. */
+  readonly chat: ChatMessage[] = [];
+  private chatWaiters: (() => void)[] = [];
   private socket: ClientSocket | undefined;
   private waiters: Waiter[] = [];
 
@@ -86,6 +90,11 @@ export class TestClient {
     openClients.add(this);
     socket.on('room:state', (state) => this.receive(state));
     socket.on('session:ended', ({ reason }) => this.endedReasons.push(reason));
+    socket.on('chat:history', (messages) => {
+      this.chat.splice(0, this.chat.length);
+      for (const message of messages) this.receiveChat(message);
+    });
+    socket.on('chat:message', (message) => this.receiveChat(message));
 
     const connected = new Promise<void>((resolve, reject) => {
       socket.once('connect', () => resolve());
@@ -106,6 +115,40 @@ export class TestClient {
 
   get connected(): boolean {
     return this.socket?.connected ?? false;
+  }
+
+  private receiveChat(message: ChatMessage): void {
+    this.chat.push(message);
+    if (this.checkViews) {
+      violations.push(...chatViolations(message, this.playerId).map((v) => `${this.name}: ${v}`));
+    }
+    const waiters = this.chatWaiters;
+    this.chatWaiters = [];
+    for (const notify of waiters) notify();
+  }
+
+  /** Resolves once a received chat message matches the predicate. */
+  waitForChat(
+    predicate: (message: ChatMessage) => boolean,
+    label = 'chat message',
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+  ): Promise<ChatMessage> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.chatWaiters = this.chatWaiters.filter((w) => w !== check);
+        reject(new Error(`${this.name}: timed out waiting for ${label}`));
+      }, timeoutMs);
+      const check = () => {
+        const found = this.chat.find(predicate);
+        if (found) {
+          clearTimeout(timer);
+          resolve(found);
+        } else {
+          this.chatWaiters.push(check);
+        }
+      };
+      check();
+    });
   }
 
   private receive(state: RoomState): void {

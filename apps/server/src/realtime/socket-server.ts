@@ -15,6 +15,7 @@ import {
   removeReminderPayloadSchema,
   reorderSeatsPayloadSchema,
   roomLibraryPayloadSchema,
+  sendChatPayloadSchema,
   sendInfoPayloadSchema,
   setAlignmentPayloadSchema,
   setAlivePayloadSchema,
@@ -130,6 +131,7 @@ export function attachSocketServer(
     const { roomCode, playerId } = socket.data;
     rooms.connect(roomCode, playerId);
     void socket.join([roomChannel(roomCode), playerChannel(playerId)]);
+    socket.emit('chat:history', rooms.chatHistory(roomCode, playerId));
     broadcastState(roomCode);
 
     socket.on('room:leave', (ack) => {
@@ -313,6 +315,19 @@ export function attachSocketServer(
     });
     socket.on('day:execute', (payload, ack) => {
       gameAction(ack, (game) => game.execute(parsePayload(executePayloadSchema, payload).seatId));
+    });
+
+    // Chat messages are pushed on their own, so the history is not resent with every state.
+    socket.on('chat:send', (payload, ack) => {
+      handle(ack, () => {
+        const { message, audience } = rooms.sendChat(
+          roomCode,
+          playerId,
+          parsePayload(sendChatPayloadSchema, payload),
+        );
+        const target = audience === 'room' ? roomChannel(roomCode) : audience.map(playerChannel);
+        io.to(target).emit('chat:message', message);
+      });
     });
 
     socket.on('disconnect', () => {

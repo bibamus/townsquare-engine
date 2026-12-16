@@ -1,4 +1,11 @@
-import { hasPublicReminders, type RoomState } from '@townsquare/shared';
+import { hasPublicReminders, type ChatMessage, type RoomState } from '@townsquare/shared';
+
+/** Checks that a player only receives public chat and their own whispers. */
+export function chatViolations(message: ChatMessage, playerId: string): string[] {
+  if (message.channel === 'public') return [];
+  if (message.senderId === playerId || message.recipientId === playerId) return [];
+  return [`whisper ${message.id} between other players leaked (viewer ${playerId})`];
+}
 
 /**
  * Checks that a player's view contains nothing the player may not know. Returns a list of

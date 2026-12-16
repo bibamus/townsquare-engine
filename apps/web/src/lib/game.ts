@@ -1,5 +1,6 @@
 import {
   hasSpecial,
+  type GamePhase,
   type GameView,
   type NominationView,
   type ResolvedRole,
@@ -7,7 +8,7 @@ import {
 } from '@townsquare/shared';
 import { roleIndex } from '../components/TownSquare.js';
 
-export function phaseLabel(game: GameView): string {
+export function phaseLabel(game: Pick<GameView, 'phase' | 'nightNumber' | 'dayNumber'>): string {
   switch (game.phase) {
     case 'setup':
       return 'Setup';
@@ -18,6 +19,11 @@ export function phaseLabel(game: GameView): string {
     case 'ended':
       return 'Game over';
   }
+}
+
+/** Phase label of a message sent in `phase` during night/day `round`. */
+export function roundLabel(phase: GamePhase, round: number): string {
+  return phaseLabel({ phase, nightNumber: round, dayNumber: round });
 }
 
 export function winnerLabel(winner: GameView['winner']): string {

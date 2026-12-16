@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CHAT_TEXT_MAX_LENGTH, type ChatMessage } from './chat.js';
 import { INFO_TEXT_MAX_LENGTH, VOTE_SECONDS_MAX, VOTE_SECONDS_MIN } from './game.js';
 import { REMINDER_TEXT_MAX_LENGTH } from './grimoire.js';
 import type { ErrorBody, RoomState } from './rooms.js';
@@ -82,6 +83,14 @@ export const setHandPayloadSchema = z.object({
 });
 export const executePayloadSchema = z.object({ seatId: seatIdSchema.nullable() });
 
+// Chat
+export const sendChatPayloadSchema = z.object({
+  text: z.string().trim().min(1).max(CHAT_TEXT_MAX_LENGTH),
+  /** Whisper to this participant; omitted for the public town chat. */
+  recipientId: idSchema.optional(),
+});
+export type SendChatPayload = z.infer<typeof sendChatPayloadSchema>;
+
 export type SetGhostVotePayload = z.infer<typeof setGhostVotePayloadSchema>;
 export type EndGamePayload = z.infer<typeof endGamePayloadSchema>;
 export type SendInfoPayload = z.infer<typeof sendInfoPayloadSchema>;
@@ -122,6 +131,10 @@ export const INVALID_SESSION_ERROR = 'INVALID_SESSION';
 export interface ServerToClientEvents {
   'room:state': (state: RoomState) => void;
   'session:ended': (payload: { reason: SessionEndReason }) => void;
+  /** Sent on connect: every chat message the participant may see, oldest first. */
+  'chat:history': (messages: ChatMessage[]) => void;
+  /** A new public message, or a whisper the participant may see. */
+  'chat:message': (message: ChatMessage) => void;
 }
 
 export interface ClientToServerEvents {
@@ -186,4 +199,8 @@ export interface ClientToServerEvents {
   'vote:setHand': (payload: SetHandPayload, ack: Ack) => void;
   /** Storyteller only: execute a seat (`null` = nobody is executed today). */
   'day:execute': (payload: { seatId: string | null }, ack: Ack) => void;
+
+  // Chat — everyone.
+  /** Post to the town chat, or whisper to one participant (the storyteller can read it). */
+  'chat:send': (payload: SendChatPayload, ack: Ack) => void;
 }

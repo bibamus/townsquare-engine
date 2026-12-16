@@ -151,6 +151,11 @@ export class GameFlow {
     return this.phase === 'day' ? this.dayNumber : this.nightNumber;
   }
 
+  /** Current night or day number (0 before the game starts). */
+  get currentRound(): number {
+    return this.round;
+  }
+
   // -------------------------------------------------------------------------
   // Private information
   // -------------------------------------------------------------------------

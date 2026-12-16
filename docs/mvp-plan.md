@@ -432,8 +432,10 @@ interface VoiceState {
 - [x] End game: declare winner, reveal grimoire to all
 
 ### Milestone 5 — Text chat (≈1–2 days)
-- [ ] Public town chat
-- [ ] Private text whispers between players (storyteller sees who talks to whom)
+- [x] Public town chat (`chat:send`; pushed via `chat:message`, history via `chat:history`
+      on every (re)connect, so it is not resent with each room state)
+- [x] Private text whispers between participants; the storyteller sees who talks to whom
+      and can read every whisper
 
 ### Milestone 6 — Voice chat (≈5–7 days)
 - [ ] Add LiveKit server to `docker-compose.yml` (dev config, API key/secret via env)

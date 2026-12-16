@@ -187,6 +187,50 @@ describe('App', () => {
     expect(await screen.findByText('Room ZZZZZZ does not exist.')).toBeTruthy();
   });
 
+  it('shows chat history and live messages, and sends messages', () => {
+    localStorage.setItem('tse:session:ABC234', JSON.stringify(session));
+    window.history.replaceState(null, '', '/room/ABC234');
+    mockFetch({});
+    render(<App />);
+    const seated: RoomState = {
+      ...roomState,
+      setup: {
+        ...roomState.setup,
+        seats: [{ id: 's1', playerId: 'p1', alive: true, ghostVoteUsed: false, reminders: [] }],
+      },
+    };
+    const message = (id: string, text: string) => ({
+      id,
+      channel: 'public',
+      senderId: 'st',
+      senderName: 'Story',
+      text,
+      sentAt: 0,
+      phase: 'setup',
+      round: 0,
+    });
+    act(() => {
+      latestSocket().receive('chat:history', [message('m1', 'Old')]);
+      latestSocket().receive('room:state', seated);
+    });
+    expect(screen.getByText('Old')).toBeTruthy();
+    act(() => {
+      latestSocket().receive('chat:message', message('m2', 'New'));
+      latestSocket().receive('chat:message', message('m2', 'New'));
+    });
+    expect(screen.getAllByText('New')).toHaveLength(1);
+    // A reconnect replaces the history.
+    act(() => latestSocket().receive('chat:history', [message('m3', 'Fresh')]));
+    expect(screen.queryByText('Old')).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Message the town'), { target: { value: 'Hi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(latestSocket().emitted.at(-1)).toMatchObject({
+      event: 'chat:send',
+      args: [{ text: 'Hi' }, expect.any(Function)],
+    });
+  });
+
   it('leaves the room', async () => {
     localStorage.setItem('tse:session:ABC234', JSON.stringify(session));
     window.history.replaceState(null, '', '/room/ABC234');

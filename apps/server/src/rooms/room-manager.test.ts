@@ -140,4 +140,37 @@ describe('RoomManager', () => {
     expect(manager.setupFor(code, st.playerId)).toBeDefined();
     expect(manager.getState(code, b.playerId).setup.storyteller).toBeUndefined();
   });
+
+  it('routes town chat to the room and whispers to the pair and the storyteller', () => {
+    const { manager, st, code } = setup();
+    const a = manager.joinRoom(code, 'Alice');
+    const b = manager.joinRoom(code, 'Bob');
+    const c = manager.joinRoom(code, 'Cara');
+
+    const town = manager.sendChat(code, a.playerId, { text: ' hi ' });
+    expect(town).toMatchObject({
+      audience: 'room',
+      message: { channel: 'public', senderName: 'Alice', text: 'hi', phase: 'setup', round: 0 },
+    });
+    const whisper = manager.sendChat(code, a.playerId, { text: 'psst', recipientId: b.playerId });
+    expect(whisper.audience).toEqual([a.playerId, b.playerId, st.playerId]);
+    expect(whisper.message).toMatchObject({ recipientId: b.playerId, recipientName: 'Bob' });
+    expect(
+      manager.sendChat(code, st.playerId, { text: 'yo', recipientId: a.playerId }).audience,
+    ).toEqual([st.playerId, a.playerId]);
+
+    expect(manager.chatHistory(code, c.playerId).map((m) => m.text)).toEqual(['hi']);
+    expect(manager.chatHistory(code, b.playerId).map((m) => m.text)).toEqual(['hi', 'psst']);
+    expect(manager.chatHistory(code, st.playerId).map((m) => m.text)).toEqual(['hi', 'psst', 'yo']);
+
+    expect(() =>
+      manager.sendChat(code, a.playerId, { text: 'me', recipientId: a.playerId }),
+    ).toThrow(expect.objectContaining({ code: 'NOT_ALLOWED' }));
+    expect(() => manager.sendChat(code, a.playerId, { text: 'x', recipientId: 'nope' })).toThrow(
+      expect.objectContaining({ code: 'PLAYER_NOT_FOUND' }),
+    );
+    expect(() => manager.sendChat(code, 'nope', { text: 'x' })).toThrow(
+      expect.objectContaining({ code: 'PLAYER_NOT_FOUND' }),
+    );
+  });
 });

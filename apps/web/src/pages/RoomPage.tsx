@@ -7,6 +7,7 @@ import {
   type RoomSummary,
   type SessionInfo,
 } from '@townsquare/shared';
+import { ChatPanel } from '../components/ChatPanel.js';
 import { DayPanel } from '../components/DayPanel.js';
 import { GamePanel, NightOrderPanel } from '../components/GamePanel.js';
 import { InfoComposer, InfoInbox } from '../components/InfoPanel.js';
@@ -181,6 +182,12 @@ function RoomSetup({
             )}
             {isStoryteller && <NightOrderPanel state={state} />}
             <DayPanel state={state} selfId={selfId} actions={connection.game} onResult={onResult} />
+            <ChatPanel
+              state={state}
+              selfId={selfId}
+              messages={connection.chat}
+              send={connection.sendChat}
+            />
             {isStoryteller ? (
               selected ? (
                 <SeatEditor
