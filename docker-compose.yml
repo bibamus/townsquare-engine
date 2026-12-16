@@ -1,0 +1,17 @@
+services:
+  app:
+    build: .
+    image: townsquare-engine:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PORT: ${PORT:-3000}
+    ports:
+      - '${PORT:-3000}:${PORT:-3000}'
+
+  # Added in later milestones (see docs/mvp-plan.md):
+  # - livekit: self-hosted voice server (Milestone 6)
+  # - caddy:   automatic TLS reverse proxy (Milestone 7)
+  # - role libraries mounted at /data/roles (Milestone 2)
