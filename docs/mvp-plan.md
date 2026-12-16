@@ -25,7 +25,7 @@ voice chat), nominate, vote, and finish the game.
 | Role distribution | Storyteller assigns/randomises roles, players see only their own | ✅ |
 | Night phase | Night order sheet, storyteller wakes players & shows info privately | ✅ (basic) |
 | Day phase | Nominations, live clock-hand voting, vote tally, execution | ✅ |
-| Voice chat | Built-in voice (town square + private whisper rooms, storyteller channel) | ✅ (audio only; video post-MVP) |
+| Voice chat | Built-in voice (town square + private whisper rooms, storyteller channel) | ✅ (audio; camera video added post-MVP) |
 | Text chat | Public chat + private whispers | ✅ (basic) |
 | Accounts | Login, profiles, history | ❌ (MVP: anonymous nickname + session token) |
 | Spectators | Watch games | ❌ Phase 2 |
@@ -496,7 +496,7 @@ Automated testing has moved to a future feature: [features/automated-testing.md]
 ---
 
 ## 10. Post-MVP roadmap
-1. Video, screen sharing, improved noise suppression for voice chat
+1. ~~Video~~ (done, see [video](features/video.md)), improved noise suppression for voice chat
 2. Accounts (optional OAuth), game history & stats
 3. Public lobby, spectators, storyteller hand-over
 4. Remaining `special` features, role library management UI, more storyteller tools

@@ -1,15 +1,40 @@
 import * as mediasoup from 'mediasoup';
 import type { types } from 'mediasoup';
-import type { VoiceConsumerInfo, VoiceEndReason, VoiceTransportOptions } from '@townsquare/shared';
+import type {
+  VoiceConsumerInfo,
+  VoiceEndReason,
+  VoiceMediaKind,
+  VoiceTransportOptions,
+  VoiceVideoOptions,
+} from '@townsquare/shared';
 import { AppError } from '../errors.js';
 
-const MEDIA_CODECS: NonNullable<types.RouterOptions['mediaCodecs']> = [
+type Codecs = NonNullable<types.RouterOptions['mediaCodecs']>;
+
+const AUDIO_CODECS: Codecs = [
   { kind: 'audio', mimeType: 'audio/opus', clockRate: 48000, channels: 2 },
 ];
+const VIDEO_CODECS: Codecs = [
+  { kind: 'video', mimeType: 'video/VP8', clockRate: 90000 },
+  {
+    kind: 'video',
+    mimeType: 'video/H264',
+    clockRate: 90000,
+    parameters: {
+      'packetization-mode': 1,
+      'profile-level-id': '42e01f',
+      'level-asymmetry-allowed': 1,
+    },
+  },
+];
+/** Headroom on top of the camera bitrate for the microphone and RTCP. */
+const AUDIO_BITRATE_MARGIN = 150_000;
 
 /** dBvo above which a participant counts as speaking. */
 const SPEAKING_THRESHOLD = -55;
 const SPEAKING_INTERVAL_MS = 400;
+
+const KINDS: VoiceMediaKind[] = ['audio', 'video'];
 
 const NO_EVENTS: VoiceMediaEvents = {
   consumer: () => {},
@@ -19,11 +44,23 @@ const NO_EVENTS: VoiceMediaEvents = {
   unavailable: () => {},
 };
 
+/**
+ * Simulcast layer for a tile height in device pixels. Cameras send three layers at 1/4, 1/2
+ * and full resolution (up to 360p).
+ */
+export function spatialLayerFor(height: number): number {
+  if (height <= 120) return 0;
+  if (height <= 240) return 1;
+  return 2;
+}
+
 export interface VoiceMediaOptions {
   listenIp: string;
   announcedAddress: string | undefined;
   port: number;
-  /** Who may hear whom in a room, or `undefined` once the room is gone. */
+  /** Camera video; `undefined` disables it. */
+  video?: VoiceVideoOptions | undefined;
+  /** Who may hear / see whom in a room, or `undefined` once the room is gone. */
   access: (roomCode: string) => VoiceAccess | undefined;
   log: {
     info(msg: string): void;
@@ -35,6 +72,7 @@ export interface VoiceMediaOptions {
 export interface VoiceAccess {
   has(participantId: string): boolean;
   canHear(listenerId: string, speakerId: string): boolean;
+  canSee(viewerId: string, senderId: string): boolean;
 }
 
 /** Outgoing notifications, addressed to the socket that owns a voice session. */
@@ -52,9 +90,9 @@ interface Peer {
   socketId: string;
   send: types.WebRtcTransport;
   recv: types.WebRtcTransport;
-  producer: types.Producer | undefined;
+  producers: Partial<Record<VoiceMediaKind, types.Producer>>;
   rtpCapabilities: types.RtpCapabilities | undefined;
-  /** By speaker ID. */
+  /** By {@link consumerKey} (kind and sender ID). */
   consumers: Map<string, types.Consumer>;
 }
 
@@ -73,11 +111,14 @@ export interface JoinedPeer {
   replacedSocketId: string | undefined;
 }
 
+const consumerKey = (kind: VoiceMediaKind, senderId: string) => `${kind}:${senderId}`;
+
 /**
- * Selective forwarding of voice audio with mediasoup: one worker, one WebRTC server (a single
- * UDP/TCP port) and one router per room. Each participant sends at most one audio producer;
- * {@link sync} creates and closes consumers so that audio only flows where the room's voice
- * rules allow it.
+ * Selective forwarding of voice audio and camera video with mediasoup: one worker, one WebRTC
+ * server (a single UDP/TCP port) and one router per room. Each participant sends at most one
+ * audio and one (simulcast) video producer; {@link sync} creates and closes consumers so that
+ * media only flows where the room's voice rules allow it. Video consumers start paused and only
+ * run while the receiver shows them ({@link setVideoTile}), at the layer that fits the tile.
  */
 export class VoiceMedia {
   private readonly rooms = new Map<string, Promise<MediaRoom>>();
@@ -125,6 +166,11 @@ export class VoiceMedia {
     return this.alive;
   }
 
+  /** Camera video is enabled and the media worker is running. */
+  get videoAvailable(): boolean {
+    return this.alive && this.options.video !== undefined;
+  }
+
   /** Bound UDP / TCP ports (useful when configured with port 0). */
   async ports(): Promise<{ udp?: number; tcp?: number }> {
     const dump = await this.webRtcServer.dump();
@@ -155,12 +201,19 @@ export class VoiceMedia {
         send.close();
         throw err;
       }
+      if (this.options.video) {
+        await send
+          .setMaxIncomingBitrate(this.options.video.maxBitrate + AUDIO_BITRATE_MARGIN)
+          .catch((err: unknown) =>
+            this.options.log.warn(`Cannot limit the incoming bitrate: ${String(err)}`),
+          );
+      }
       room.peers.set(playerId, {
         playerId,
         socketId,
         send,
         recv,
-        producer: undefined,
+        producers: {},
         rtpCapabilities: undefined,
         consumers: new Map(),
       });
@@ -174,7 +227,7 @@ export class VoiceMedia {
     });
   }
 
-  /** The client can receive audio; consumers follow with the next {@link sync}. */
+  /** The client can receive media; consumers follow with the next {@link sync}. */
   ready(roomCode: string, playerId: string, socketId: string, rtpCapabilities: unknown) {
     return this.withPeer(roomCode, playerId, socketId, (peer) => {
       peer.rtpCapabilities = rtpCapabilities as types.RtpCapabilities;
@@ -201,32 +254,82 @@ export class VoiceMedia {
     socketId: string,
     rtpParameters: unknown,
     paused: boolean,
+    kind: VoiceMediaKind = 'audio',
   ): Promise<string> {
     return this.withPeer(roomCode, playerId, socketId, async (peer, room) => {
-      if (peer.producer) throw new AppError('NOT_ALLOWED', 'Already sending audio');
+      if (kind === 'video' && !this.options.video) {
+        throw new AppError('NOT_ALLOWED', 'Video is not available on this server');
+      }
+      const current = peer.producers[kind];
+      if (current && !current.closed) {
+        throw new AppError('NOT_ALLOWED', `Already sending ${kind}`);
+      }
       let producer: types.Producer;
       try {
         producer = await peer.send.produce({
-          kind: 'audio',
+          kind,
           rtpParameters: rtpParameters as types.RtpParameters,
           paused,
           appData: { playerId },
         });
       } catch (err) {
-        throw new AppError('VALIDATION_ERROR', `Cannot send audio: ${(err as Error).message}`);
+        throw new AppError('VALIDATION_ERROR', `Cannot send ${kind}: ${(err as Error).message}`);
       }
-      peer.producer = producer;
-      await room.observer.addProducer({ producerId: producer.id });
+      peer.producers[kind] = producer;
+      if (kind === 'audio') await room.observer.addProducer({ producerId: producer.id });
       return producer.id;
     });
   }
 
-  /** Push-to-talk / self mute. */
-  setPaused(roomCode: string, playerId: string, socketId: string, paused: boolean) {
+  /** Push-to-talk / self mute (or a paused camera). */
+  setPaused(
+    roomCode: string,
+    playerId: string,
+    socketId: string,
+    paused: boolean,
+    kind: VoiceMediaKind = 'audio',
+  ) {
     return this.withPeer(roomCode, playerId, socketId, async (peer) => {
-      if (!peer.producer) throw new AppError('NOT_ALLOWED', 'Not sending audio');
-      if (paused) await peer.producer.pause();
-      else await peer.producer.resume();
+      const producer = peer.producers[kind];
+      if (!producer || producer.closed) {
+        throw new AppError('NOT_ALLOWED', kind === 'audio' ? 'Not sending audio' : 'Camera is off');
+      }
+      if (paused) await producer.pause();
+      else await producer.resume();
+    });
+  }
+
+  /** Turns the participant's camera off; `false` if it was not on. */
+  stopVideo(roomCode: string, playerId: string, socketId: string): Promise<boolean> {
+    return this.withPeer(roomCode, playerId, socketId, (peer) => closeVideoProducer(peer));
+  }
+
+  /** Turns every camera in the room off. */
+  stopAllVideo(roomCode: string): Promise<void> {
+    if (!this.rooms.has(roomCode)) return Promise.resolve();
+    return this.enqueue(roomCode, async () => {
+      const room = await this.room(roomCode);
+      for (const peer of room.peers.values()) closeVideoProducer(peer);
+    });
+  }
+
+  /**
+   * The receiver shows this video at `height` device pixels (`0`: not visible). The consumer
+   * is paused while hidden and otherwise gets the smallest simulcast layer that fits.
+   */
+  setVideoTile(
+    roomCode: string,
+    playerId: string,
+    socketId: string,
+    consumerId: string,
+    height: number,
+  ) {
+    return this.withPeer(roomCode, playerId, socketId, async (peer) => {
+      const consumer = [...peer.consumers.values()].find(
+        (c) => c.id === consumerId && c.kind === 'video',
+      );
+      if (!consumer) throw new AppError('NOT_FOUND', 'Video not found');
+      await applyTile(consumer, height);
     });
   }
 
@@ -261,22 +364,28 @@ export class VoiceMedia {
       for (const peer of [...room.peers.values()]) {
         if (!access.has(peer.playerId)) this.closePeer(roomCode, room, peer);
       }
-      for (const listener of room.peers.values()) {
-        for (const speaker of room.peers.values()) {
-          if (listener === speaker) continue;
-          const existing = listener.consumers.get(speaker.playerId);
-          const wanted =
-            listener.rtpCapabilities !== undefined &&
-            speaker.producer !== undefined &&
-            !speaker.producer.closed &&
-            access.canHear(listener.playerId, speaker.playerId);
-          if (existing && (!wanted || existing.producerId !== speaker.producer?.id)) {
-            existing.close();
-            listener.consumers.delete(speaker.playerId);
-            this.events.consumerClosed(listener.socketId, existing.id);
-          }
-          if (wanted && !listener.consumers.has(speaker.playerId)) {
-            await this.consume(room, listener, speaker);
+      for (const receiver of room.peers.values()) {
+        for (const sender of room.peers.values()) {
+          if (receiver === sender) continue;
+          for (const kind of KINDS) {
+            const key = consumerKey(kind, sender.playerId);
+            const existing = receiver.consumers.get(key);
+            const producer = sender.producers[kind];
+            const wanted =
+              receiver.rtpCapabilities !== undefined &&
+              producer !== undefined &&
+              !producer.closed &&
+              (kind === 'audio'
+                ? access.canHear(receiver.playerId, sender.playerId)
+                : access.canSee(receiver.playerId, sender.playerId));
+            if (existing && (!wanted || existing.producerId !== producer?.id)) {
+              existing.close();
+              receiver.consumers.delete(key);
+              this.events.consumerClosed(receiver.socketId, existing.id);
+            }
+            if (wanted && !receiver.consumers.has(key)) {
+              await this.consume(room, receiver, sender, kind, producer);
+            }
           }
         }
       }
@@ -308,37 +417,44 @@ export class VoiceMedia {
     room.router.close();
   }
 
-  private async consume(room: MediaRoom, listener: Peer, speaker: Peer) {
-    const producer = speaker.producer!;
-    const rtpCapabilities = listener.rtpCapabilities!;
+  private async consume(
+    room: MediaRoom,
+    receiver: Peer,
+    sender: Peer,
+    kind: VoiceMediaKind,
+    producer: types.Producer,
+  ) {
+    const rtpCapabilities = receiver.rtpCapabilities!;
     if (!room.router.canConsume({ producerId: producer.id, rtpCapabilities })) return;
-    const consumer = await listener.recv.consume({
+    const key = consumerKey(kind, sender.playerId);
+    const consumer = await receiver.recv.consume({
       producerId: producer.id,
       rtpCapabilities,
-      paused: false,
-      appData: { speakerId: speaker.playerId },
+      // Video only flows once the receiver reports a visible tile.
+      paused: kind === 'video',
+      appData: { speakerId: sender.playerId },
     });
-    listener.consumers.set(speaker.playerId, consumer);
+    receiver.consumers.set(key, consumer);
     const forget = (notify: boolean) => {
-      if (listener.consumers.get(speaker.playerId) !== consumer) return;
-      listener.consumers.delete(speaker.playerId);
-      if (notify) this.events.consumerClosed(listener.socketId, consumer.id);
+      if (receiver.consumers.get(key) !== consumer) return;
+      receiver.consumers.delete(key);
+      if (notify) this.events.consumerClosed(receiver.socketId, consumer.id);
     };
     consumer.on('producerclose', () => forget(true));
     consumer.on('transportclose', () => forget(false));
-    this.events.consumer(listener.socketId, {
+    this.events.consumer(receiver.socketId, {
       id: consumer.id,
       producerId: producer.id,
-      speakerId: speaker.playerId,
-      kind: 'audio',
+      speakerId: sender.playerId,
+      kind,
       rtpParameters: consumer.rtpParameters,
     });
   }
 
   private closePeer(roomCode: string, room: MediaRoom, peer: Peer) {
     room.peers.delete(peer.playerId);
-    // Closing the transports closes the producer and all consumers; listeners of the
-    // producer get `producerclose` → `voice:consumerClosed`.
+    // Closing the transports closes the producers and all consumers; receivers of the
+    // producers get `producerclose` → `voice:consumerClosed`.
     peer.send.close();
     peer.recv.close();
     if (room.speaking.includes(peer.playerId)) {
@@ -376,7 +492,9 @@ export class VoiceMedia {
   }
 
   private async createRoom(roomCode: string): Promise<MediaRoom> {
-    const router = await this.worker.createRouter({ mediaCodecs: MEDIA_CODECS });
+    const router = await this.worker.createRouter({
+      mediaCodecs: this.options.video ? [...AUDIO_CODECS, ...VIDEO_CODECS] : AUDIO_CODECS,
+    });
     const observer = await router.createAudioLevelObserver({
       maxEntries: 50,
       threshold: SPEAKING_THRESHOLD,
@@ -406,6 +524,27 @@ export class VoiceMedia {
     });
     return result;
   }
+}
+
+function closeVideoProducer(peer: Peer): boolean {
+  const producer = peer.producers.video;
+  delete peer.producers.video;
+  if (!producer || producer.closed) return false;
+  // Receivers get `producerclose` → `voice:consumerClosed`.
+  producer.close();
+  return true;
+}
+
+async function applyTile(consumer: types.Consumer, height: number) {
+  if (consumer.closed) return;
+  if (height === 0) {
+    if (!consumer.paused) await consumer.pause();
+    return;
+  }
+  if (consumer.type === 'simulcast') {
+    await consumer.setPreferredLayers({ spatialLayer: spatialLayerFor(height) });
+  }
+  if (consumer.paused) await consumer.resume();
 }
 
 function transportInfo(transport: types.WebRtcTransport): VoiceTransportOptions {

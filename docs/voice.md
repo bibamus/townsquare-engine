@@ -1,7 +1,8 @@
 # Voice chat
 
 Voice runs inside the Townsquare server: a [mediasoup](https://mediasoup.org) SFU (ISC
-license) forwards Opus audio between browsers. Who hears whom is decided on the server from
+license) forwards Opus audio (and optional camera video, see [features/video.md](features/video.md))
+between browsers. Who hears whom is decided on the server from
 the voice channels in the game state, so a player can never receive audio they are not
 allowed to hear.
 
@@ -18,7 +19,8 @@ allowed to hear.
 - Players see speaking indicators only for people they can hear.
 - Whisper membership is public (everyone sees who walked away to talk), content is not.
 - The storyteller can mute players, move them between channels, send everyone back to the
-  square and allow or forbid whispers.
+  square and allow or forbid whispers and video. A mute silences the microphone, not the
+  camera.
 
 ## Client controls
 
@@ -26,6 +28,9 @@ allowed to hear.
 - **Push to talk** (default): hold `V` (ignored while typing) or the "Hold to talk" button.
   **Open mic** transmits continuously. The choice and per-player volumes are remembered.
 - **Mute** / **Deafen**, microphone and speaker selection (where the browser supports it).
+- **Camera** (off by default) with camera selection and a preview, if the server and the
+  storyteller allow video. Cameras appear above the seats and, in private channels, as larger
+  tiles.
 - After a reload or reconnect the client rejoins voice automatically. Opening voice in a
   second tab moves it there.
 
@@ -40,6 +45,8 @@ allowed to hear.
 | `TURN_URLS`             | –         | Comma-separated `stun:` / `turn:` / `turns:` URLs sent to clients |
 | `TURN_SECRET`           | –         | coturn `static-auth-secret`; enables time-limited credentials    |
 | `TURN_TTL`              | `43200`   | TURN credential lifetime in seconds (max. 7 days)                |
+| `VIDEO_ENABLED`         | `true`    | `false` disables camera video (voice stays on)                   |
+| `VIDEO_MAX_BITRATE`     | `900`     | Upload cap per camera in kbit/s, shared by the simulcast layers  |
 
 Without an announced address the server announces `127.0.0.1`, which only works when
 the browser runs on the same machine (local development). If the media server can't start,
@@ -79,7 +86,8 @@ REST API scheme), so no static TURN passwords reach the browser.
 
 `pnpm install` downloads a prebuilt mediasoup worker (glibc on Linux, plus macOS and
 Windows). Voice works out of the box on `http://localhost:5173`. Integration tests in
-`apps/server/test/integration/voice.test.ts` run against a real worker.
+`apps/server/test/integration/voice.test.ts` and `voice-video.test.ts` run against a real
+worker.
 
 The Docker image always compiles the worker from source
 (`MEDIASOUP_SKIP_WORKER_PREBUILT_DOWNLOAD=1`): mediasoup picks prebuilt binaries by the build

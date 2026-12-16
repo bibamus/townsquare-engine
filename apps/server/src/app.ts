@@ -71,6 +71,7 @@ export async function buildApp(
     setupTable: loadSetupTable(configDir),
     scheduler: options.scheduler,
     voiceAvailable: () => media?.available ?? false,
+    videoAvailable: () => media?.videoAvailable ?? false,
     ...config.rooms,
   });
   const expiryTimer = setInterval(() => {
@@ -96,6 +97,7 @@ export async function buildApp(
         listenIp: voice.listenIp,
         announcedAddress,
         port: voice.port,
+        video: voice.video,
         access: (code) => rooms.findVoice(code),
         log: app.log,
       });
@@ -107,7 +109,9 @@ export async function buildApp(
     app.server,
     rooms,
     app.log,
-    media && config.voice ? { media, turn: config.voice.turn } : undefined,
+    media && config.voice
+      ? { media, turn: config.voice.turn, video: config.voice.video }
+      : undefined,
     { allowedOrigin: config.publicUrl, rateLimits: config.rateLimit?.socket },
   );
   app.decorate('rooms', rooms);

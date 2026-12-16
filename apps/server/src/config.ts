@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import type { VoiceVideoOptions } from '@townsquare/shared';
 import { DEFAULT_SOCKET_RATE_LIMITS, type SocketRateLimits } from './realtime/rate-limit.js';
 import type { TurnConfig } from './voice/turn.js';
 
@@ -59,6 +60,8 @@ export interface VoiceConfig {
   /** Single UDP + TCP port for all WebRTC media (`0` = random, for tests). */
   port: number;
   turn: TurnConfig;
+  /** Camera video; `undefined` when `VIDEO_ENABLED=false`. */
+  video: VoiceVideoOptions | undefined;
 }
 
 function parseIntInRange(name: string, raw: string | undefined, fallback: number, max: number) {
@@ -164,6 +167,13 @@ function loadVoiceConfig(env: NodeJS.ProcessEnv, publicUrl: string | undefined):
       secret: env.TURN_SECRET || undefined,
       ttlSeconds: parseIntInRange('TURN_TTL', env.TURN_TTL, 12 * 3600, 7 * 24 * 3600),
     },
+    video:
+      env.VIDEO_ENABLED === 'false'
+        ? undefined
+        : {
+            maxBitrate:
+              parseIntInRange('VIDEO_MAX_BITRATE', env.VIDEO_MAX_BITRATE, 900, 20_000) * 1000,
+          },
   };
 }
 

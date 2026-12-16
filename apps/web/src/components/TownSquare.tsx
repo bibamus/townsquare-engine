@@ -6,6 +6,7 @@ import {
   type SeatView,
   type SetupView,
 } from '@townsquare/shared';
+import type { ReactNode } from 'react';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
 import { Token, type TokenSize } from './Token.js';
 import { VoteOverlay } from './VoteOverlay.js';
@@ -26,6 +27,8 @@ export interface TownSquareProps {
   onSelectSeat?: (seatId: string) => void;
   /** Participants currently speaking in voice. */
   speakingIds?: readonly string[];
+  /** Camera video shown above a player's seat, if any. */
+  seatVideo?: (playerId: string) => ReactNode;
   /** Players: raise or lower their hand from the vote overlay. */
   onSetHand?: (raised: boolean) => Promise<AckResponse>;
   onResult?: (res: AckResponse) => void;
@@ -48,6 +51,7 @@ export function TownSquare({
   selectedSeatId,
   onSelectSeat,
   speakingIds = [],
+  seatVideo,
   onSetHand,
   onResult,
   fill = false,
@@ -153,6 +157,7 @@ export function TownSquare({
                   muted: voiceMuted.has(seat.playerId),
                   away: away.has(seat.playerId),
                 }}
+                video={seatVideo?.(seat.playerId)}
                 onSelect={onSelectSeat && (() => onSelectSeat(seat.id))}
               />
             );
@@ -189,6 +194,7 @@ function Seat({
   isSelf,
   selected,
   voice,
+  video,
   onSelect,
 }: {
   seat: SeatView;
@@ -203,6 +209,7 @@ function Seat({
   isSelf: boolean;
   selected: boolean;
   voice: SeatVoice;
+  video?: ReactNode;
   onSelect?: () => void;
 }) {
   const at = (radius: number, angleOffset = 0) => ({
@@ -285,6 +292,9 @@ function Seat({
         style={at(SEAT_RADIUS)}
         data-testid={`seat-${seat.id}`}
       >
+        {video && (
+          <div className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2">{video}</div>
+        )}
         {onSelect ? (
           <button
             type="button"

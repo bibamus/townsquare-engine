@@ -19,6 +19,8 @@ export interface StartServerOptions {
   timeScale?: number;
   /** Start the mediasoup voice server (on random local ports). */
   voice?: boolean;
+  /** With `voice`: also allow camera video. */
+  video?: boolean;
 }
 
 /** Starts the real HTTP + Socket.IO server on an ephemeral port. */
@@ -39,6 +41,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Tes
             announcedAddress: undefined,
             port: 0,
             turn: { urls: ['turn:127.0.0.1:3478'], secret: 'test-secret', ttlSeconds: 600 },
+            video: options.video ? { maxBitrate: 900_000 } : undefined,
           }
         : undefined,
     },

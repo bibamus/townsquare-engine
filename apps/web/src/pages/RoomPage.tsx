@@ -105,6 +105,10 @@ function ConnectedRoom({
     connection.status,
     connection.signal,
     connection.state?.voice.available ?? false,
+    {
+      available: connection.state?.voice.videoAvailable ?? false,
+      allowed: connection.state?.voice.videoAllowed ?? false,
+    },
   );
 
   const run = useCallback(

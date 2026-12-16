@@ -10,6 +10,7 @@ import { inputClass, panelClass, useAction } from '../lib/useAction.js';
 import type { VoiceActions } from '../lib/useRoomConnection.js';
 import { PUSH_TO_TALK_CODE, type VoiceController } from '../lib/voice/useVoice.js';
 import { Button, ErrorMessage } from './ui.js';
+import { VideoTile } from './VideoTile.js';
 
 export interface VoicePanelProps {
   state: RoomState;
@@ -47,6 +48,7 @@ function useAudioDevices(enabled: boolean) {
   return {
     inputs: devices.filter((d) => d.kind === 'audioinput'),
     outputs: devices.filter((d) => d.kind === 'audiooutput'),
+    cameras: devices.filter((d) => d.kind === 'videoinput'),
   };
 }
 
@@ -60,7 +62,9 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
   const onResult = (res: AckResponse) => setError(res.ok ? undefined : res.error.message);
   const { busy, run } = useAction(onResult);
   const [picked, setPicked] = useState<string[]>([]);
-  const { inputs, outputs } = useAudioDevices(connected);
+  const { inputs, outputs, cameras } = useAudioDevices(connected);
+  const videoOffered = connected && client.videoSupported && voice.videoAvailable;
+  const cameraIds = new Set(voice.cameraIds);
 
   const names = new Map(state.participants.map((p) => [p.id, p.name]));
   const nameOf = (id: string) => (id === selfId ? 'You' : (names.get(id) ?? 'Unknown'));
@@ -205,6 +209,54 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
           )}
         </div>
       )}
+      {videoOffered && (
+        <div className="flex flex-col gap-2" aria-label="Camera" role="group">
+          {voice.videoAllowed ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                className={smallButton}
+                variant={client.cameraOn ? 'danger' : 'secondary'}
+                aria-pressed={client.cameraOn}
+                disabled={client.cameraStarting}
+                onClick={() =>
+                  client.cameraOn ? controller.stopCamera() : controller.startCamera()
+                }
+              >
+                {client.cameraOn
+                  ? 'Turn camera off'
+                  : client.cameraStarting
+                    ? 'Starting camera…'
+                    : 'Turn camera on'}
+              </Button>
+              {cameras.length > 1 && (
+                <select
+                  className={`${inputClass} min-w-0 flex-1 py-1 text-xs`}
+                  aria-label="Camera device"
+                  value={client.cameraDeviceId ?? ''}
+                  onChange={(e) => controller.setCameraDevice(e.target.value || undefined)}
+                >
+                  <option value="">Default camera</option>
+                  {cameras.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Camera'}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-500">The storyteller has turned off video.</p>
+          )}
+          {client.localVideo && (
+            <VideoTile
+              track={client.localVideo}
+              label="Your camera"
+              mirrored
+              className="aspect-video w-40 rounded-md"
+            />
+          )}
+        </div>
+      )}
       <ErrorMessage>{client.error}</ErrorMessage>
 
       {own && own.id !== SQUARE_CHANNEL_ID && !isStoryteller && (
@@ -305,6 +357,9 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
                       {id === state.storytellerId && ' (storyteller)'}
                       {speaking.has(id) && <span className="sr-only"> (speaking)</span>}
                       {muted.has(id) && ' 🔇'}
+                      {cameraIds.has(id) && (
+                        <span className="text-xs text-slate-400"> · camera</span>
+                      )}
                       {!joined.has(id) && <span className="text-xs"> · not in voice</span>}
                     </span>
                     {connected && id !== selfId && client.hearing.includes(id) && (
@@ -432,6 +487,17 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
             />
             Allow whispers
           </label>
+          {voice.videoAvailable && (
+            <label className="flex items-center gap-1 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={voice.videoAllowed}
+                disabled={busy}
+                onChange={(e) => void run(() => actions.setVideoAllowed(e.target.checked))}
+              />
+              Allow video
+            </label>
+          )}
         </div>
       )}
       <ErrorMessage>{error}</ErrorMessage>

@@ -21,9 +21,7 @@ describe('resolveAnnouncedAddress', () => {
   it('resolves hostnames, preferring IPv4', async () => {
     const resolveHost = async (_host: string, family: 4 | 6) =>
       family === 4 ? '203.0.113.5' : '2001:db8::1';
-    expect(await resolveAnnouncedAddress('town.example.org', log, resolveHost)).toBe(
-      '203.0.113.5',
-    );
+    expect(await resolveAnnouncedAddress('town.example.org', log, resolveHost)).toBe('203.0.113.5');
   });
 
   it('falls back to IPv6, then to the hostname with a warning', async () => {
@@ -123,6 +121,7 @@ describe('loadConfig', () => {
         announcedAddress: undefined,
         port: 40000,
         turn: { urls: [], secret: undefined, ttlSeconds: 43200 },
+        video: { maxBitrate: 900_000 },
       },
     });
   });
@@ -137,6 +136,7 @@ describe('loadConfig', () => {
         TURN_URLS: 'turn:turn.example.org:3478?transport=udp, turns:turn.example.org:5349',
         TURN_SECRET: 'secret',
         TURN_TTL: '600',
+        VIDEO_MAX_BITRATE: '1500',
       }).voice,
     ).toEqual({
       listenIp: '10.0.0.2',
@@ -147,7 +147,10 @@ describe('loadConfig', () => {
         secret: 'secret',
         ttlSeconds: 600,
       },
+      video: { maxBitrate: 1_500_000 },
     });
+    expect(loadConfig({ VIDEO_ENABLED: 'false' }).voice?.video).toBeUndefined();
+    expect(() => loadConfig({ VIDEO_MAX_BITRATE: '0' })).toThrow(/Invalid VIDEO_MAX_BITRATE/);
     expect(() => loadConfig({ TURN_URLS: 'https://x' })).toThrow(/Invalid TURN_URLS/);
     expect(() => loadConfig({ RTC_PORT: '70000' })).toThrow(/Invalid RTC_PORT/);
   });

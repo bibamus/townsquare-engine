@@ -48,6 +48,12 @@ function controller(state: Partial<VoiceClientState> = {}): VoiceController {
       inputDeviceId: undefined,
       outputDeviceId: undefined,
       volumes: {},
+      videoSupported: false,
+      cameraStarting: false,
+      cameraOn: false,
+      cameraDeviceId: undefined,
+      localVideo: undefined,
+      videos: [],
       ...state,
     },
     join: vi.fn(),
@@ -59,6 +65,10 @@ function controller(state: Partial<VoiceClientState> = {}): VoiceController {
     setVolume: vi.fn(),
     setInputDevice: vi.fn(),
     setOutputDevice: vi.fn(),
+    startCamera: vi.fn(),
+    stopCamera: vi.fn(),
+    setCameraDevice: vi.fn(),
+    reportTile: vi.fn(),
   };
 }
 
@@ -75,6 +85,7 @@ function actions(): VoiceActions {
     muteAll: vi.fn(ok),
     returnAll: vi.fn(ok),
     setWhispersAllowed: vi.fn(ok),
+    setVideoAllowed: vi.fn(ok),
   };
 }
 
@@ -265,6 +276,70 @@ describe('VoicePanel', () => {
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'End private talk' }));
     expect(acts.talk).toHaveBeenLastCalledWith([]);
+  });
+
+  it('offers the camera when video is available', () => {
+    const live = { status: 'connected', videoSupported: true } as const;
+    const { rerender } = render(
+      <VoicePanel
+        state={roomState()}
+        selfId="a"
+        controller={controller(live)}
+        actions={actions()}
+      />,
+    );
+    expect(screen.queryByRole('group', { name: 'Camera' })).toBeNull();
+
+    const off = controller(live);
+    rerender(
+      <VoicePanel
+        state={roomState({ videoAvailable: true, cameraIds: ['b'] })}
+        selfId="a"
+        controller={off}
+        actions={actions()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Turn camera on' }));
+    expect(off.startCamera).toHaveBeenCalled();
+    expect(screen.getByText('· camera', { exact: false })).toBeTruthy();
+
+    const on = controller({ ...live, cameraOn: true });
+    rerender(
+      <VoicePanel
+        state={roomState({ videoAvailable: true })}
+        selfId="a"
+        controller={on}
+        actions={actions()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Turn camera off' }));
+    expect(on.stopCamera).toHaveBeenCalled();
+
+    rerender(
+      <VoicePanel
+        state={roomState({ videoAvailable: true, videoAllowed: false })}
+        selfId="a"
+        controller={on}
+        actions={actions()}
+      />,
+    );
+    expect(screen.getByText('The storyteller has turned off video.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /camera/ })).toBeNull();
+  });
+
+  it('lets the storyteller turn video off', async () => {
+    const acts = actions();
+    render(
+      <VoicePanel
+        state={roomState({ videoAvailable: true })}
+        selfId="st"
+        controller={controller()}
+        actions={acts}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText('Allow video'));
+    expect(acts.setVideoAllowed).toHaveBeenCalledWith(false);
+    await settle();
   });
 
   it('reports failed actions', async () => {

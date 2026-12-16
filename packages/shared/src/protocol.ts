@@ -3,7 +3,12 @@ import { CHAT_TEXT_MAX_LENGTH, type ChatMessage } from './chat.js';
 import { INFO_TEXT_MAX_LENGTH, VOTE_SECONDS_MAX, VOTE_SECONDS_MIN } from './game.js';
 import { REMINDER_TEXT_MAX_LENGTH } from './grimoire.js';
 import type { ErrorBody, RoomState } from './rooms.js';
-import type { VoiceConsumerInfo, VoiceEndReason, VoiceJoinResponse } from './voice.js';
+import {
+  VIDEO_TILE_MAX_HEIGHT,
+  type VoiceConsumerInfo,
+  type VoiceEndReason,
+  type VoiceJoinResponse,
+} from './voice.js';
 
 const idSchema = z.string().min(1).max(100);
 const seatIdSchema = idSchema;
@@ -100,11 +105,22 @@ export const voiceConnectTransportPayloadSchema = z.object({
   transportId: idSchema,
   dtlsParameters: mediaParamsSchema,
 });
+const mediaKindSchema = z.enum(['audio', 'video']);
 export const voiceProducePayloadSchema = z.object({
   rtpParameters: mediaParamsSchema,
   paused: z.boolean().optional(),
+  /** Defaults to `audio` (the microphone). */
+  kind: mediaKindSchema.optional(),
 });
-export const voiceSetPausedPayloadSchema = z.object({ paused: z.boolean() });
+export const voiceSetPausedPayloadSchema = z.object({
+  paused: z.boolean(),
+  kind: mediaKindSchema.optional(),
+});
+export const voiceSetVideoTilePayloadSchema = z.object({
+  consumerId: idSchema,
+  /** Height of the largest tile showing this video in CSS pixels; `0` while it is not visible. */
+  height: z.number().int().min(0).max(VIDEO_TILE_MAX_HEIGHT),
+});
 export const voiceTransportPayloadSchema = z.object({ transportId: idSchema });
 export const voiceInvitePayloadSchema = z.object({
   playerIds: z.array(idSchema).min(1).max(20),
@@ -119,10 +135,12 @@ export const voiceMovePayloadSchema = z.object({ playerId: idSchema, channelId: 
 export const voiceSetMutedPayloadSchema = z.object({ playerId: idSchema, muted: z.boolean() });
 export const voiceMuteAllPayloadSchema = z.object({ muted: z.boolean() });
 export const voiceSetWhispersAllowedPayloadSchema = z.object({ allowed: z.boolean() });
+export const voiceSetVideoAllowedPayloadSchema = z.object({ allowed: z.boolean() });
 
 export type VoiceReadyPayload = z.infer<typeof voiceReadyPayloadSchema>;
 export type VoiceConnectTransportPayload = z.infer<typeof voiceConnectTransportPayloadSchema>;
 export type VoiceProducePayload = z.infer<typeof voiceProducePayloadSchema>;
+export type VoiceSetVideoTilePayload = z.infer<typeof voiceSetVideoTilePayloadSchema>;
 export type VoiceInvitePayload = z.infer<typeof voiceInvitePayloadSchema>;
 export type VoiceRespondInvitePayload = z.infer<typeof voiceRespondInvitePayloadSchema>;
 export type VoiceTalkPayload = z.infer<typeof voiceTalkPayloadSchema>;
@@ -175,9 +193,9 @@ export interface ServerToClientEvents {
   /** A new public message, or a whisper the participant may see. */
   'chat:message': (message: ChatMessage) => void;
 
-  /** Audio of a speaker the participant may now hear. */
+  /** Audio or camera video of a participant the receiver may now hear / see. */
   'voice:consumer': (consumer: VoiceConsumerInfo) => void;
-  /** The participant may no longer hear this speaker (or the speaker left). */
+  /** The participant may no longer hear / see this consumer's sender (or the sender stopped). */
   'voice:consumerClosed': (payload: { consumerId: string }) => void;
   /** Audible participants who are currently speaking (the own ID included). */
   'voice:speaking': (payload: { playerIds: string[] }) => void;
@@ -256,10 +274,17 @@ export interface ClientToServerEvents {
   'voice:join': (ack: Ack<VoiceJoinResponse>) => void;
   'voice:ready': (payload: VoiceReadyPayload, ack: Ack) => void;
   'voice:connectTransport': (payload: VoiceConnectTransportPayload, ack: Ack) => void;
-  /** Send the own microphone (one audio producer per participant). */
+  /**
+   * Send the own microphone or camera (one producer per kind). Video needs the server to
+   * support it and the storyteller to allow it in the room.
+   */
   'voice:produce': (payload: VoiceProducePayload, ack: Ack<{ id: string }>) => void;
-  /** Push-to-talk / self mute. */
-  'voice:setPaused': (payload: { paused: boolean }, ack: Ack) => void;
+  /** Push-to-talk / self mute (`kind` defaults to `audio`). */
+  'voice:setPaused': (payload: { paused: boolean; kind?: 'audio' | 'video' }, ack: Ack) => void;
+  /** Turn the own camera off (closes the video producer). */
+  'voice:stopVideo': (ack: Ack) => void;
+  /** How large a received video is shown; the server picks the simulcast layer from it. */
+  'voice:setVideoTile': (payload: VoiceSetVideoTilePayload, ack: Ack) => void;
   'voice:restartIce': (
     payload: { transportId: string },
     ack: Ack<{ iceParameters: unknown }>,
@@ -285,4 +310,6 @@ export interface ClientToServerEvents {
   /** Close every whisper and the storyteller channel. */
   'voice:returnAll': (ack: Ack) => void;
   'voice:setWhispersAllowed': (payload: { allowed: boolean }, ack: Ack) => void;
+  /** Allow / forbid cameras in the room; forbidding turns every camera off. */
+  'voice:setVideoAllowed': (payload: { allowed: boolean }, ack: Ack) => void;
 }

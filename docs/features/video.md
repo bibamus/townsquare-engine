@@ -1,52 +1,43 @@
 # Video
 
-Status: future feature (post-MVP roadmap item 1).
+Status: implemented (post-MVP roadmap item 1).
 
 Optional camera video, using the existing mediasoup voice stack and the same server-side
 channel rules: you only see who you could also hear.
 
-## Current state
+## How it works
 
-- Voice is audio only: the mediasoup router is created with an Opus codec only, and each
-  participant has at most one (audio) producer (`apps/server/src/voice/voice-media.ts`).
-- Channels (town square, whisper, storyteller 1:1), night muting and storyteller moves are
-  pure rules in `apps/server/src/voice/voice-channels.ts`; the media server creates
-  consumers only between participants allowed to hear each other.
-- One send and one receive WebRTC transport per client; TURN via coturn.
-
-## Planned
-
-- [ ] Add video codecs (VP8, optionally H.264 for Safari/mobile hardware encoding) to the
-      router; allow one video producer per participant next to the audio producer
-- [ ] Apply channel rules to video: a video consumer exists only where the audio consumer
-      would (same channel, not night-muted). Night: no video between players
-- [ ] Camera toggle, camera picker and preview; camera **off by default**
-- [ ] Video on seat tokens in the town square (small tiles), larger tiles inside whisper
-      and storyteller channels
-- [ ] Simulcast (e.g. 3 layers); the server picks the layer per consumer from the tile size
-      the client reports, and pauses consumers of tiles that are not visible
-- [ ] Storyteller/operator controls: disable video for a room; operator env to disable it
-      server-wide (`VIDEO_ENABLED`) or cap the bitrate
-- [ ] Reconnect / tab takeover keep working with two producers
-- [ ] Optional: screen sharing (e.g. storyteller shares a reference document), same
-      channel rules
+- The router offers VP8 and H.264 next to Opus when `VIDEO_ENABLED` is on (default). Each
+  participant has at most one audio and one video producer
+  (`apps/server/src/voice/voice-media.ts`).
+- A video consumer exists only between participants in the same channel; at night the
+  square is dark between players, like audio. A storyteller **mute** silences the
+  microphone only, the camera stays visible (`canSeeInVoice` in `packages/shared`).
+- Cameras are **off by default**. The voice panel and the room toolbar toggle the camera;
+  the panel also has a camera picker (remembered) and a preview. After a reconnect the
+  camera turns back on; leaving voice or opening voice in another tab turns it off.
+- The town square shows small tiles above the seats. The storyteller's camera sits in the top
+  left corner. Larger tiles at the bottom of the screen show other people without a seat and
+  everyone in a whisper or storyteller channel.
+- Cameras send three simulcast layers (1/4, 1/2 and full resolution, up to 640×360,
+  sharing `VIDEO_MAX_BITRATE`). Each client reports the size of its tiles
+  (`voice:setVideoTile`); the server forwards the smallest layer that fills the largest tile
+  and pauses videos without a visible tile (also in background tabs).
+- The storyteller can turn video off for the room ("Allow video", `voice:setVideoAllowed`),
+  which stops every camera. Operators disable video server-wide with `VIDEO_ENABLED=false`.
 
 ## Capacity
 
 Audio-only voice is light. Video is not: with 20 participants in the town square, each
-receiving 19 low-layer streams at ~150 kbit/s, the server sends about 57 Mbit/s. That is
-before higher layers in whispers and TURN relaying. Self-hosting docs need updated
-bandwidth/CPU requirements, and video should degrade gracefully (lower layers, audio-only
-fallback) under load.
+receiving 19 small-layer streams at ~100 kbit/s, the server sends about 40 Mbit/s and
+receives up to 20 × `VIDEO_MAX_BITRATE`. Larger tiles in whispers use higher layers, and
+TURN relaying doubles the traffic for relayed players. There is no room-size cap for
+video; lower `VIDEO_MAX_BITRATE` or set `VIDEO_ENABLED=false` on small servers (see
+[self-hosting.md](../self-hosting.md)).
 
 ## Privacy
 
 - Video is opt-in per user and can be turned off by the storyteller or operator.
 - No recording.
-- Players must never receive video from channels they are not in (same leak tests as
-  voice).
-
-## Open questions
-
-- Show video in the town square at all, or only in whispers and storyteller channels?
-- Is a max room size with video (e.g. 12) needed, or rely on simulcast?
+- Players never receive video from channels they are not in
+  (`apps/server/test/integration/voice-video.test.ts`).

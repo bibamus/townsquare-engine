@@ -41,6 +41,12 @@ export interface VoiceView {
   mutedIds: string[];
   /** Participants currently connected to voice. */
   joinedIds: string[];
+  /** The server supports camera video (and the voice server is running). */
+  videoAvailable: boolean;
+  /** The storyteller allows cameras in this room. */
+  videoAllowed: boolean;
+  /** Participants currently sending camera video. */
+  cameraIds: string[];
 }
 
 export interface VoiceRules {
@@ -60,6 +66,19 @@ export function canHearInVoice(rules: VoiceRules, listenerId: string, speakerId:
   if (channel === undefined || channel !== rules.channelOf(listenerId)) return false;
   if (speakerId === rules.storytellerId) return true;
   if (rules.isMuted(speakerId)) return false;
+  return !(channel === SQUARE_CHANNEL_ID && rules.squareMuted);
+}
+
+/**
+ * Whether `viewerId` may see the camera of `senderId`: the same channel rules as audio, except
+ * that a storyteller mute only silences the microphone. The square at night stays dark between
+ * players.
+ */
+export function canSeeInVoice(rules: VoiceRules, viewerId: string, senderId: string): boolean {
+  if (viewerId === senderId) return false;
+  const channel = rules.channelOf(senderId);
+  if (channel === undefined || channel !== rules.channelOf(viewerId)) return false;
+  if (senderId === rules.storytellerId) return true;
   return !(channel === SQUARE_CHANNEL_ID && rules.squareMuted);
 }
 
@@ -99,15 +118,27 @@ export interface VoiceJoinResponse {
   iceServers: VoiceIceServer[];
   sendTransport: VoiceTransportOptions;
   recvTransport: VoiceTransportOptions;
+  /** Camera video settings; `null` when the server runs without video. */
+  video: VoiceVideoOptions | null;
 }
 
-/** Audio of one speaker, routed to the receiving participant. */
+export interface VoiceVideoOptions {
+  /** Upper limit for the sum of all simulcast layers of one camera, in bit/s. */
+  maxBitrate: number;
+}
+
+export type VoiceMediaKind = 'audio' | 'video';
+
+/** Audio or camera video of one participant, routed to the receiving participant. */
 export interface VoiceConsumerInfo {
   id: string;
   producerId: string;
   speakerId: string;
-  kind: 'audio';
+  kind: VoiceMediaKind;
   rtpParameters: unknown;
 }
+
+/** Largest video tile height a client may report (`voice:setVideoTile`). */
+export const VIDEO_TILE_MAX_HEIGHT = 4320;
 
 export type VoiceEndReason = 'replaced' | 'unavailable';

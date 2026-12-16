@@ -3,6 +3,7 @@ import {
   STORYTELLER_CHANNEL_ID,
   WHISPER_CHANNEL_PREFIX,
   canHearInVoice,
+  canSeeInVoice,
   voiceChannelKind,
   type GamePhase,
   type VoiceInviteView,
@@ -26,7 +27,9 @@ export class VoiceChannels {
   private readonly invites = new Map<string, VoiceInviteView>();
   private readonly muted = new Set<string>();
   private readonly joined = new Set<string>();
+  private readonly cameras = new Set<string>();
   private whispersAllowed = true;
+  private videoAllowed = true;
   private squareMuted = false;
   private phase: GamePhase = 'setup';
   private nextId = 1;
@@ -43,6 +46,7 @@ export class VoiceChannels {
     this.channelOf.delete(id);
     this.muted.delete(id);
     this.joined.delete(id);
+    this.cameras.delete(id);
     for (const invite of this.invites.values()) {
       if (invite.fromId === id || invite.toId === id) this.invites.delete(invite.id);
     }
@@ -56,7 +60,26 @@ export class VoiceChannels {
   setJoined(id: string, joined: boolean): void {
     if (!this.channelOf.has(id)) return;
     if (joined) this.joined.add(id);
-    else this.joined.delete(id);
+    else {
+      this.joined.delete(id);
+      this.cameras.delete(id);
+    }
+  }
+
+  /** Whether the participant is sending camera video (bookkeeping for the view). */
+  setCamera(id: string, on: boolean): void {
+    if (on && this.joined.has(id)) this.cameras.add(id);
+    else this.cameras.delete(id);
+  }
+
+  isVideoAllowed(): boolean {
+    return this.videoAllowed;
+  }
+
+  /** Storyteller: forbidding video clears every camera; the media server closes them. */
+  setVideoAllowed(allowed: boolean): void {
+    this.videoAllowed = allowed;
+    if (!allowed) this.cameras.clear();
   }
 
   isJoined(id: string): boolean {
@@ -221,7 +244,16 @@ export class VoiceChannels {
     return canHearInVoice(this.rules(), listenerId, speakerId);
   }
 
-  view(viewerId: string, isStoryteller: boolean, available: boolean): VoiceView {
+  canSee(viewerId: string, senderId: string): boolean {
+    return this.videoAllowed && canSeeInVoice(this.rules(), viewerId, senderId);
+  }
+
+  view(
+    viewerId: string,
+    isStoryteller: boolean,
+    available: boolean,
+    videoAvailable = false,
+  ): VoiceView {
     const channelIds = [SQUARE_CHANNEL_ID];
     if (this.membersOf(STORYTELLER_CHANNEL_ID).length > 0) channelIds.push(STORYTELLER_CHANNEL_ID);
     channelIds.push(...this.whispers);
@@ -239,6 +271,9 @@ export class VoiceChannels {
       squareMuted: this.squareMuted,
       mutedIds: [...this.channelOf.keys()].filter((id) => this.muted.has(id)),
       joinedIds: [...this.channelOf.keys()].filter((id) => this.joined.has(id)),
+      videoAvailable: available && videoAvailable,
+      videoAllowed: this.videoAllowed,
+      cameraIds: [...this.channelOf.keys()].filter((id) => this.cameras.has(id)),
     };
   }
 

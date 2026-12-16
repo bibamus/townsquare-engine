@@ -48,3 +48,13 @@ export function SetupIcon() {
     </Icon>
   );
 }
+
+export function CameraIcon({ off = false }: { off?: boolean }) {
+  return (
+    <Icon>
+      <rect x="2.5" y="6" width="13" height="12" rx="2" />
+      <path d="M15.5 10.5l6-3.5v10l-6-3.5" />
+      {off && <path d="M3 3l18 18" />}
+    </Icon>
+  );
+}

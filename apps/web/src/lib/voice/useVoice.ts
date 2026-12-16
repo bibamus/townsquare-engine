@@ -18,6 +18,19 @@ export interface VoiceController {
   setVolume: (speakerId: string, volume: number) => void;
   setInputDevice: (deviceId: string | undefined) => void;
   setOutputDevice: (deviceId: string | undefined) => void;
+  startCamera: () => void;
+  stopCamera: () => void;
+  setCameraDevice: (deviceId: string | undefined) => void;
+  /** See {@link VoiceClient.reportTile}. */
+  reportTile: (tileId: string, consumerId: string | undefined, height?: number) => void;
+}
+
+/** Room-wide video settings from the room state. */
+export interface VideoPolicy {
+  /** The server supports video. */
+  available: boolean;
+  /** The storyteller allows video in the room. */
+  allowed: boolean;
 }
 
 /** Holding this key talks in push-to-talk mode. */
@@ -61,6 +74,7 @@ export function useVoice(
   status: ConnectionStatus,
   signal: VoiceSignal,
   available: boolean,
+  video: VideoPolicy = { available: false, allowed: false },
   deps?: VoiceClientDeps,
 ): VoiceController {
   const [client] = useState(() => new VoiceClient(signal, deps));
@@ -81,6 +95,17 @@ export function useVoice(
       void client.join();
     }
   }, [client, status, available, roomCode]);
+
+  const videoUsable = video.available && video.allowed;
+  useEffect(() => client.setVideoAllowed(videoUsable), [client, videoUsable]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const update = () => client.setPageVisible(document.visibilityState !== 'hidden');
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, [client]);
 
   useEffect(() => {
     if (state.status === 'idle' || state.mode !== 'push') return;
@@ -120,6 +145,10 @@ export function useVoice(
       setVolume: (speakerId, volume) => client.setVolume(speakerId, volume),
       setInputDevice: (deviceId) => void client.setInputDevice(deviceId),
       setOutputDevice: (deviceId) => void client.setOutputDevice(deviceId),
+      startCamera: () => void client.startCamera(),
+      stopCamera: () => void client.stopCamera(),
+      setCameraDevice: (deviceId) => void client.setCameraDevice(deviceId),
+      reportTile: (tileId, consumerId, height) => client.reportTile(tileId, consumerId, height),
     }),
     [client, state, roomCode],
   );

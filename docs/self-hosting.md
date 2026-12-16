@@ -25,7 +25,7 @@ All state is held in memory. Restarting the app closes every room (see the roadm
 | ------------- | --------- | ------- | ---------------------------------------------------------- |
 | `80`          | TCP       | caddy   | ACME HTTP challenge, redirect to HTTPS                      |
 | `443`         | TCP + UDP | caddy   | HTTPS (UDP: HTTP/3), TURN over TLS (`turns:`, by SNI)       |
-| `40000`       | UDP + TCP | app     | Voice media (`RTC_PORT`)                                    |
+| `40000`       | UDP + TCP | app     | Voice and video media (`RTC_PORT`)                          |
 | `3478`        | UDP + TCP | coturn  | TURN / STUN                                                 |
 | `49160-49200` | UDP       | coturn  | TURN relay ports                                            |
 
@@ -88,6 +88,14 @@ with certificates on port 5349); plain `turn:` URLs on 3478 keep working.
 - The relay range `49160-49200` allows a few dozen relayed players at once. Widen it in
   `docker-compose.yml` (`--min-port` / `--max-port`) and the firewall for larger servers.
 
+## Bandwidth
+
+Voice needs little bandwidth (~40 kbit/s per listener and speaker). Camera video is much
+heavier: a full town square of 20 players with cameras on sends roughly 40 Mbit/s from the
+server and receives up to 20 × `VIDEO_MAX_BITRATE` (default 900 kbit/s). Set
+`VIDEO_ENABLED=false` or lower `VIDEO_MAX_BITRATE` on small hosts; see
+[features/video.md](features/video.md).
+
 ## Role libraries
 
 Put role library JSON files into `./data/roles/` (mounted read-only at `/data/roles`), or
@@ -125,7 +133,7 @@ Running games are lost on restart, so update between sessions.
 - **The page loads but stays "connecting":** the proxy doesn't forward WebSockets, or
   `PUBLIC_URL` doesn't match the address in the browser (connections from other origins
   are rejected).
-- **No audio between players:** `RTC_PORT` (UDP and TCP) is blocked, or the announced address
+- **No audio or video between players:** `RTC_PORT` (UDP and TCP) is blocked, or the announced address
   is wrong; check the `RTC_ANNOUNCED_ADDRESS` warning in the app log. Configure TURN for
   players on restrictive networks.
 - **Everyone is rate limited at once:** `TRUST_PROXY` is missing, so all requests appear to

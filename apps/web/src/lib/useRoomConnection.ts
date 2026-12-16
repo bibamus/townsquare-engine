@@ -52,6 +52,7 @@ export interface VoiceActions {
   muteAll: (muted: boolean) => Promise<AckResponse>;
   returnAll: () => Promise<AckResponse>;
   setWhispersAllowed: (allowed: boolean) => Promise<AckResponse>;
+  setVideoAllowed: (allowed: boolean) => Promise<AckResponse>;
 }
 
 export type VoiceServerEvent =
@@ -278,6 +279,7 @@ export function useRoomConnection(
       muteAll: (muted) => emit('voice:muteAll', { muted }),
       returnAll: () => emit('voice:returnAll'),
       setWhispersAllowed: (allowed) => emit('voice:setWhispersAllowed', { allowed }),
+      setVideoAllowed: (allowed) => emit('voice:setVideoAllowed', { allowed }),
     }),
     [emit],
   );

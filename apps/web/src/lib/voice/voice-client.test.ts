@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AckResponse, VoiceConsumerInfo, VoiceJoinResponse } from '@townsquare/shared';
 import type { types } from 'mediasoup-client';
 import type { VoiceServerEvent, VoiceSignal } from '../useRoomConnection.js';
-import { VoiceClient, type AudioSink } from './voice-client.js';
+import { simulcastEncodings, VoiceClient, type AudioSink } from './voice-client.js';
 
 type Handler = (...args: unknown[]) => void;
 
@@ -43,25 +43,33 @@ class FakeProducer extends FakeEmitter {
 class FakeTransport extends FakeEmitter {
   closed = false;
   producer: FakeProducer | undefined;
-  consumers: { id: string; closed: boolean; track: unknown; close: () => void }[] = [];
+  producers: FakeProducer[] = [];
+  produced: { encodings?: unknown }[] = [];
+  consumers: { id: string; kind: string; closed: boolean; track: unknown; close: () => void }[] =
+    [];
   constructor(public id: string) {
     super();
   }
-  async produce(options: { track: unknown; appData: { paused: boolean } }) {
+  async produce(options: { track: unknown; encodings?: unknown; appData: { paused?: boolean } }) {
+    const kind = options.encodings ? 'video' : 'audio';
+    this.produced.push(options);
     await new Promise<string>((resolve, reject) =>
       this.emit(
         'produce',
-        { kind: 'audio', rtpParameters: { codecs: [] }, appData: options.appData },
+        { kind, rtpParameters: { codecs: [] }, appData: options.appData },
         ({ id }: { id: string }) => resolve(id),
         reject,
       ),
     );
-    this.producer = new FakeProducer(options.track);
-    return this.producer;
+    const producer = new FakeProducer(options.track);
+    this.producers.push(producer);
+    if (kind === 'audio') this.producer = producer;
+    return producer;
   }
-  consume(options: { id: string }) {
+  consume(options: { id: string; kind: string }) {
     const consumer = {
       id: options.id,
+      kind: options.kind,
       closed: false,
       track: { id: `track-${options.id}` },
       close() {
@@ -81,9 +89,10 @@ const joinResponse: VoiceJoinResponse = {
   iceServers: [{ urls: ['turn:example.org'], username: 'u', credential: 'c' }],
   sendTransport: { id: 'send', iceParameters: {}, iceCandidates: [], dtlsParameters: {} },
   recvTransport: { id: 'recv', iceParameters: {}, iceCandidates: [], dtlsParameters: {} },
+  video: null,
 };
 
-function setup({ mic = true }: { mic?: boolean } = {}) {
+function setup({ mic = true, camera = true }: { mic?: boolean; camera?: boolean } = {}) {
   const listeners = new Map<VoiceServerEvent, Set<(payload: unknown) => void>>();
   const requests: [string, unknown][] = [];
   const responses: Record<string, AckResponse<unknown>> = {
@@ -122,11 +131,18 @@ function setup({ mic = true }: { mic?: boolean } = {}) {
     }),
   };
   const micTrack = { stop: vi.fn() };
-  const getUserMedia = vi.fn(() =>
-    mic
+  const cameraTracks: { id: string; stop: ReturnType<typeof vi.fn> }[] = [];
+  const getUserMedia = vi.fn((constraints: MediaStreamConstraints) => {
+    if (constraints.video) {
+      if (!camera) return Promise.reject(new Error('denied'));
+      const track = { id: `cam-${cameraTracks.length}`, stop: vi.fn() };
+      cameraTracks.push(track);
+      return Promise.resolve({ getVideoTracks: () => [track] } as unknown as MediaStream);
+    }
+    return mic
       ? Promise.resolve({ getAudioTracks: () => [micTrack] } as unknown as MediaStream)
-      : Promise.reject(new Error('denied')),
-  );
+      : Promise.reject(new Error('denied'));
+  });
   const audios: (AudioSink & { play: ReturnType<typeof vi.fn> })[] = [];
   const client = new VoiceClient(signal, {
     createDevice: () => device as unknown as types.Device,
@@ -145,14 +161,35 @@ function setup({ mic = true }: { mic?: boolean } = {}) {
     },
     createStream: (tracks) => ({ tracks }) as unknown as MediaProvider,
   });
-  return { client, signal, server, requests, responses, device, transports, micTrack, audios };
+  return {
+    client,
+    signal,
+    server,
+    requests,
+    responses,
+    device,
+    transports,
+    micTrack,
+    cameraTracks,
+    getUserMedia,
+    audios,
+  };
 }
 
-const consumer = (id: string, speakerId: string): VoiceConsumerInfo => ({
+function withVideo(responses: Record<string, AckResponse<unknown>>) {
+  responses['voice:join'] = { ok: true, data: { ...joinResponse, video: { maxBitrate: 900_000 } } };
+  responses['voice:produce'] = { ok: true, data: { id: 'producer-1' } };
+}
+
+const consumer = (
+  id: string,
+  speakerId: string,
+  kind: VoiceConsumerInfo['kind'] = 'audio',
+): VoiceConsumerInfo => ({
   id,
-  producerId: `p-${speakerId}`,
+  producerId: `p-${kind}-${speakerId}`,
   speakerId,
-  kind: 'audio',
+  kind,
   rtpParameters: {},
 });
 
@@ -172,7 +209,7 @@ describe('VoiceClient', () => {
     );
     expect(requests.map(([e]) => e)).toEqual(['voice:join', 'voice:ready', 'voice:produce']);
     expect(requests[1]![1]).toEqual({ rtpCapabilities: { codecs: ['opus'] } });
-    expect(requests[2]![1]).toEqual({ rtpParameters: { codecs: [] }, paused: true });
+    expect(requests[2]![1]).toEqual({ kind: 'audio', rtpParameters: { codecs: [] }, paused: true });
 
     const state = client.getState();
     expect(state).toMatchObject({ status: 'connected', micAvailable: true, transmitting: false });
@@ -291,6 +328,117 @@ describe('VoiceClient', () => {
     await flush();
     expect(requests).toContainEqual(['voice:restartIce', { transportId: 'send' }]);
     expect(restart).toHaveBeenCalledWith({ iceParameters: { ufrag: 'x' } });
+  });
+
+  it('offers no camera when the server has video disabled', async () => {
+    const { client, requests } = setup();
+    await client.join();
+    expect(client.getState().videoSupported).toBe(false);
+    await client.startCamera();
+    expect(client.getState().cameraOn).toBe(false);
+    expect(requests.filter(([e]) => e === 'voice:produce')).toHaveLength(1);
+  });
+
+  it('turns the camera on and off with simulcast', async () => {
+    const { client, requests, responses, transports, cameraTracks } = setup();
+    withVideo(responses);
+    await client.join();
+    expect(client.getState().videoSupported).toBe(true);
+
+    await client.startCamera();
+    expect(requests.at(-1)).toEqual([
+      'voice:produce',
+      { kind: 'video', rtpParameters: { codecs: [] }, paused: false },
+    ]);
+    expect(transports[0]!.produced.at(-1)!.encodings).toEqual(simulcastEncodings(900_000));
+    expect(client.getState()).toMatchObject({ cameraOn: true, localVideo: cameraTracks[0] });
+
+    await client.stopCamera();
+    expect(requests.at(-1)).toEqual(['voice:stopVideo', undefined]);
+    expect(transports[0]!.producers.at(-1)!.closed).toBe(true);
+    expect(cameraTracks[0]!.stop).toHaveBeenCalled();
+    expect(client.getState()).toMatchObject({ cameraOn: false, localVideo: undefined });
+  });
+
+  it('reports a missing camera', async () => {
+    const { client, responses } = setup({ camera: false });
+    withVideo(responses);
+    await client.join();
+    await client.startCamera();
+    expect(client.getState()).toMatchObject({ cameraOn: false, error: 'No camera access.' });
+  });
+
+  it('turns the camera off when the storyteller forbids video', async () => {
+    const { client, responses, cameraTracks } = setup();
+    withVideo(responses);
+    await client.join();
+    await client.startCamera();
+    client.setVideoAllowed(false);
+    expect(client.getState().cameraOn).toBe(false);
+    expect(cameraTracks[0]!.stop).toHaveBeenCalled();
+    await client.startCamera();
+    expect(client.getState().cameraOn).toBe(false);
+  });
+
+  it('switches cameras and remembers the choice', async () => {
+    const { client, responses, transports, cameraTracks, getUserMedia } = setup();
+    withVideo(responses);
+    await client.join();
+    await client.startCamera();
+    await client.setCameraDevice('cam-b');
+    expect(getUserMedia).toHaveBeenLastCalledWith(
+      expect.objectContaining({ video: expect.objectContaining({ deviceId: { exact: 'cam-b' } }) }),
+    );
+    expect(transports[0]!.producers.at(-1)!.track).toBe(cameraTracks[1]);
+    expect(cameraTracks[0]!.stop).toHaveBeenCalled();
+    expect(client.getState().localVideo).toBe(cameraTracks[1]);
+    expect(setup().client.getState().cameraDeviceId).toBe('cam-b');
+  });
+
+  it('turns the camera back on after rejoining', async () => {
+    const { client, responses, server } = setup();
+    withVideo(responses);
+    await client.join();
+    await client.startCamera();
+    client.teardown();
+    expect(client.getState().cameraOn).toBe(false);
+    await client.join();
+    expect(client.getState().cameraOn).toBe(true);
+
+    server('voice:ended', { reason: 'replaced' });
+    await client.join();
+    expect(client.getState().cameraOn).toBe(false);
+  });
+
+  it('receives videos and asks for the size of the largest tile', async () => {
+    const { client, server, requests, audios } = setup();
+    await client.join();
+    server('voice:consumer', consumer('v1', 'b', 'video'));
+    await flush();
+    expect(audios).toHaveLength(0);
+    expect(client.getState().hearing).toEqual([]);
+    expect(client.getState().videos).toEqual([
+      { consumerId: 'v1', speakerId: 'b', track: { id: 'track-v1' } },
+    ]);
+    const tiles = () => requests.filter(([e]) => e === 'voice:setVideoTile').map(([, p]) => p);
+    expect(tiles()).toEqual([]);
+
+    client.reportTile('seat', 'v1', 90);
+    client.reportTile('stage', 'v1', 301);
+    client.reportTile('seat', 'v1', 95);
+    expect(tiles()).toEqual([
+      { consumerId: 'v1', height: 100 },
+      { consumerId: 'v1', height: 320 },
+    ]);
+
+    client.setPageVisible(false);
+    expect(tiles().at(-1)).toEqual({ consumerId: 'v1', height: 0 });
+    client.setPageVisible(true);
+    client.reportTile('stage', undefined);
+    expect(tiles().at(-1)).toEqual({ consumerId: 'v1', height: 100 });
+
+    server('voice:consumerClosed', { consumerId: 'v1' });
+    expect(client.getState().videos).toEqual([]);
   });
 
   it('remembers talk mode and volumes', () => {

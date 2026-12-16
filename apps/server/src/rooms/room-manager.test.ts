@@ -42,6 +42,9 @@ describe('RoomManager', () => {
         squareMuted: false,
         mutedIds: [],
         joinedIds: [],
+        videoAvailable: false,
+        videoAllowed: true,
+        cameraIds: [],
       },
     });
   });

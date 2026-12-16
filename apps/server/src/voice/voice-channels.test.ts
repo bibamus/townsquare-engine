@@ -171,4 +171,48 @@ describe('VoiceChannels', () => {
     expect(view.invites).toEqual([]);
     expect(view.joinedIds).toEqual([]);
   });
+
+  it('shows cameras to the channel, also through storyteller mutes', () => {
+    const voice = setup();
+    expect(voice.view(ST, true, true)).toMatchObject({
+      videoAvailable: false,
+      videoAllowed: true,
+      cameraIds: [],
+    });
+    voice.setCamera('a', true);
+    expect(voice.view(ST, true, true, true).cameraIds).toEqual([]);
+    voice.setJoined('a', true);
+    voice.setJoined('b', true);
+    voice.setCamera('a', true);
+    voice.setCamera('b', true);
+    expect(voice.view('c', false, true, true)).toMatchObject({
+      videoAvailable: true,
+      cameraIds: ['a', 'b'],
+    });
+    expect(voice.view('c', false, false, true).videoAvailable).toBe(false);
+
+    voice.setMuted('a', true);
+    expect(voice.canHear('b', 'a')).toBe(false);
+    expect(voice.canSee('b', 'a')).toBe(true);
+    expect(voice.canSee('a', 'a')).toBe(false);
+    whisper(voice, 'a', 'b');
+    expect(voice.canSee('c', 'a')).toBe(false);
+    expect(voice.canSee('b', 'a')).toBe(true);
+    voice.returnAll();
+
+    voice.setPhase('night');
+    expect(voice.canSee('b', 'a')).toBe(false);
+    expect(voice.canSee('a', ST)).toBe(true);
+    voice.setPhase('day');
+
+    voice.setJoined('b', false);
+    expect(voice.view(ST, true, true, true).cameraIds).toEqual(['a']);
+    voice.setVideoAllowed(false);
+    expect(voice.isVideoAllowed()).toBe(false);
+    expect(voice.view(ST, true, true, true)).toMatchObject({ videoAllowed: false, cameraIds: [] });
+    voice.setVideoAllowed(true);
+    voice.setCamera('a', true);
+    voice.removeParticipant('a');
+    expect(voice.view(ST, true, true, true).cameraIds).toEqual([]);
+  });
 });

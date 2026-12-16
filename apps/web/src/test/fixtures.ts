@@ -24,6 +24,9 @@ export function voiceView(memberIds: string[] = [], overrides: Partial<VoiceView
     squareMuted: false,
     mutedIds: [],
     joinedIds: [],
+    videoAvailable: false,
+    videoAllowed: true,
+    cameraIds: [],
     ...overrides,
   };
 }

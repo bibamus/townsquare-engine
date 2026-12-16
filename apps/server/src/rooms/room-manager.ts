@@ -74,6 +74,8 @@ export interface RoomManagerOptions {
   scheduler?: Scheduler;
   /** Whether the voice media server is running. */
   voiceAvailable?: () => boolean;
+  /** Camera video is enabled on this server (and the media server is running). */
+  videoAvailable?: () => boolean;
   /** Close rooms nobody has been connected to for this long (see {@link RoomManager.expireRooms}). */
   idleTimeoutMs?: number;
   /** Close rooms this long after they were created, even if someone is still connected. */
@@ -211,7 +213,12 @@ export class RoomManager {
         reveal: room.game.currentPhase === 'ended',
       }),
       game: room.game.view(viewerId, isStoryteller),
-      voice: room.voice.view(viewerId, isStoryteller, this.options.voiceAvailable?.() ?? false),
+      voice: room.voice.view(
+        viewerId,
+        isStoryteller,
+        this.options.voiceAvailable?.() ?? false,
+        this.options.videoAvailable?.() ?? false,
+      ),
     };
   }
 

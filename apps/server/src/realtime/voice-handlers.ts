@@ -9,12 +9,15 @@ import {
   voiceRespondInvitePayloadSchema,
   voiceSetMutedPayloadSchema,
   voiceSetPausedPayloadSchema,
+  voiceSetVideoAllowedPayloadSchema,
+  voiceSetVideoTilePayloadSchema,
   voiceSetWhispersAllowedPayloadSchema,
   voiceTalkPayloadSchema,
   voiceTransportPayloadSchema,
   type Ack,
   type AckResponse,
   type ErrorBody,
+  type VoiceVideoOptions,
 } from '@townsquare/shared';
 import { AppError } from '../errors.js';
 import type { RoomManager } from '../rooms/room-manager.js';
@@ -27,6 +30,7 @@ import { parsePayload, playerChannel } from './util.js';
 export interface VoiceServices {
   media: VoiceMedia;
   turn: TurnConfig;
+  video?: VoiceVideoOptions | undefined;
 }
 
 interface VoiceHandlerContext {
@@ -135,12 +139,15 @@ export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
         throw new AppError('PLAYER_NOT_FOUND', 'Player not found');
       }
       voice.setJoined(playerId, true);
+      // A new session (e.g. another tab) starts without a camera.
+      voice.setCamera(playerId, false);
       broadcastState(roomCode);
       return {
         routerRtpCapabilities: joined.routerRtpCapabilities,
         iceServers: iceServersFor(turn, playerId),
         sendTransport: joined.sendTransport,
         recvTransport: joined.recvTransport,
+        video: media.videoAvailable && ctx.voice?.video ? { ...ctx.voice.video } : null,
       };
     });
   });
@@ -165,17 +172,53 @@ export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
 
   socket.on('voice:produce', (payload, ack) => {
     mediaAction(ack, async (media) => {
-      const { rtpParameters, paused } = parsePayload(voiceProducePayloadSchema, payload);
-      const id = await media.produce(roomCode, playerId, socket.id, rtpParameters, !!paused);
-      void media.sync(roomCode).catch((err: unknown) => ctx.log?.error(err, 'Voice sync failed'));
+      const {
+        rtpParameters,
+        paused,
+        kind = 'audio',
+      } = parsePayload(voiceProducePayloadSchema, payload);
+      if (kind === 'video' && !rooms.voiceAs(roomCode, playerId).voice.isVideoAllowed()) {
+        throw new AppError('NOT_ALLOWED', 'The storyteller has turned off video');
+      }
+      const id = await media.produce(roomCode, playerId, socket.id, rtpParameters, !!paused, kind);
+      if (kind === 'video') {
+        const voice = rooms.findVoice(roomCode);
+        // The storyteller may have forbidden video while the producer was being created.
+        if (!voice?.isVideoAllowed()) {
+          await media.stopVideo(roomCode, playerId, socket.id);
+          throw new AppError('NOT_ALLOWED', 'The storyteller has turned off video');
+        }
+        voice.setCamera(playerId, true);
+        broadcastState(roomCode);
+      } else {
+        void media.sync(roomCode).catch((err: unknown) => ctx.log?.error(err, 'Voice sync failed'));
+      }
       return { id };
     });
   });
 
   socket.on('voice:setPaused', (payload, ack) => {
     mediaAction(ack, async (media) => {
-      const { paused } = parsePayload(voiceSetPausedPayloadSchema, payload);
-      await media.setPaused(roomCode, playerId, socket.id, paused);
+      const { paused, kind } = parsePayload(voiceSetPausedPayloadSchema, payload);
+      await media.setPaused(roomCode, playerId, socket.id, paused, kind);
+    });
+  });
+
+  socket.on('voice:stopVideo', (ack) => {
+    mediaAction(ack, async (media) => {
+      await media.stopVideo(roomCode, playerId, socket.id);
+      const voice = rooms.findVoice(roomCode);
+      if (voice?.isJoined(playerId)) {
+        voice.setCamera(playerId, false);
+        broadcastState(roomCode);
+      }
+    });
+  });
+
+  socket.on('voice:setVideoTile', (payload, ack) => {
+    mediaAction(ack, async (media) => {
+      const { consumerId, height } = parsePayload(voiceSetVideoTilePayloadSchema, payload);
+      await media.setVideoTile(roomCode, playerId, socket.id, consumerId, height);
     });
   });
 
@@ -264,6 +307,17 @@ export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
     storytellerAction(ack, (voice) =>
       voice.setWhispersAllowed(parsePayload(voiceSetWhispersAllowedPayloadSchema, payload).allowed),
     );
+  });
+  socket.on('voice:setVideoAllowed', (payload, ack) => {
+    storytellerAction(ack, (voice) => {
+      const { allowed } = parsePayload(voiceSetVideoAllowedPayloadSchema, payload);
+      voice.setVideoAllowed(allowed);
+      if (!allowed) {
+        void ctx.voice?.media
+          .stopAllVideo(roomCode)
+          .catch((err: unknown) => ctx.log?.error(err, 'Stopping video failed'));
+      }
+    });
   });
 }
 

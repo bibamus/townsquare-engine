@@ -179,7 +179,19 @@ export class TestClient {
 
   /** IDs of the speakers this client currently receives audio from, sorted. */
   get hearing(): string[] {
-    return [...this.consumers.values()].map((c) => c.speakerId).sort();
+    return this.sendersOf('audio');
+  }
+
+  /** IDs of the players this client currently receives video from, sorted. */
+  get seeing(): string[] {
+    return this.sendersOf('video');
+  }
+
+  private sendersOf(kind: VoiceConsumerInfo['kind']): string[] {
+    return [...this.consumers.values()]
+      .filter((c) => c.kind === kind)
+      .map((c) => c.speakerId)
+      .sort();
   }
 
   private notifyVoice(): void {
@@ -198,7 +210,9 @@ export class TestClient {
       const timer = setTimeout(() => {
         this.voiceWaiters = this.voiceWaiters.filter((w) => w !== check);
         reject(
-          new Error(`${this.name}: timed out waiting for ${label}; hearing ${this.hearing.join()}`),
+          new Error(
+            `${this.name}: timed out waiting for ${label}; hearing ${this.hearing.join()}; seeing ${this.seeing.join()}`,
+          ),
         );
       }, timeoutMs);
       const check = () => {

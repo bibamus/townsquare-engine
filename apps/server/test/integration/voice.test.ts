@@ -75,6 +75,11 @@ describe('voice chat', () => {
       },
     ]);
     expect(data.sendTransport.id).not.toBe(data.recvTransport.id);
+    expect(data.video).toBeNull();
+    expect(table.st.state.voice).toMatchObject({ videoAvailable: false });
+    expect(
+      await alice.fails('voice:produce', { kind: 'video', rtpParameters: fakeRtpParameters() }),
+    ).toBe('NOT_ALLOWED');
     for (const client of table.all.filter((c) => c !== alice)) await joinVoice(client);
     await table.everyone((s) => s.voice.joinedIds.length === NAMES.length + 1, 'all joined');
     for (const client of table.all) await expectHearing(client, others(table, client));
