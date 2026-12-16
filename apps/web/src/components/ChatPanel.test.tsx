@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AckResponse, ChatMessage, RoomState } from '@townsquare/shared';
 import { gameView, voiceView } from '../test/fixtures.js';
-import { ChatPanel, groupConversations } from './ChatPanel.js';
+import { ChatPanel, chatCounts, groupConversations } from './ChatPanel.js';
 
 afterEach(cleanup);
 
@@ -41,6 +41,17 @@ const ok = (): Promise<AckResponse> => Promise.resolve({ ok: true });
 
 const messages = () => screen.getByRole('list', { name: /^Messages/ });
 const tab = (name: RegExp) => screen.getByRole('tab', { name });
+
+describe('chatCounts', () => {
+  it('counts whispers to the viewer separately and ignores own messages', () => {
+    const seenByAlice = [msg('a', 'hi'), msg('b', 'psst', 'a'), msg('a', 'ok', 'b')];
+    expect(chatCounts(seenByAlice, 'a')).toEqual({ whispers: 1, other: 0 });
+    expect(chatCounts([...seenByAlice, msg('b', '?', 'c')], 'st')).toEqual({
+      whispers: 0,
+      other: 4,
+    });
+  });
+});
 
 describe('groupConversations', () => {
   it('puts the town first and groups whispers by pair', () => {

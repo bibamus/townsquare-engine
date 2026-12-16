@@ -25,7 +25,6 @@ const renderLobby = (props: Partial<LobbyViewProps> = {}) => {
     <LobbyView
       state={state}
       selfId="st"
-      status="connected"
       shareUrl="http://host/room/ABC234"
       onKick={onKick}
       onLeave={onLeave}
@@ -61,10 +60,5 @@ describe('LobbyView', () => {
     renderLobby({ selfId: 'a' });
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Leave room' })).toBeTruthy();
-  });
-
-  it('shows a reconnecting banner', () => {
-    renderLobby({ status: 'reconnecting' });
-    expect(screen.getByText(/reconnecting/i)).toBeTruthy();
   });
 });

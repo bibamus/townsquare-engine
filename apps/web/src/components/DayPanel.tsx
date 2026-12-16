@@ -227,39 +227,14 @@ function OpenNomination({
   const locked = (seatId: string) =>
     voting && nomination.order.indexOf(seatId) < nomination.clockIndex;
 
-  const ownSeat = setup.seats.find((s) => s.id === ownSeatId);
-  const ownRaised = ownSeat ? (nomination.hands[ownSeat.id] ?? false) : false;
-  const canRaise = ownSeat && (ownSeat.alive || !ownSeat.ghostVoteUsed || ownRaised);
-
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-indigo-500/40 bg-indigo-500/5 p-3">
       <p className="font-medium">
         {names.get(nomination.nominatorSeatId)} nominates {names.get(nomination.nomineeSeatId)}
         {nomination.hidden && <span className="ml-2 text-xs text-amber-200">(hidden vote)</span>}
       </p>
-      <p className="text-sm text-slate-300" role="status">
-        {voting
-          ? `Clock hand: ${pointer ? names.get(pointer) : '—'} · ${nomination.tally ?? '?'} votes so far`
-          : 'Waiting for the vote to start. Hands can already be raised.'}
-      </p>
-
-      {ownSeat && !isStoryteller && (
-        <Button
-          variant={ownRaised ? 'primary' : 'secondary'}
-          disabled={busy || locked(ownSeat.id) || !canRaise}
-          aria-pressed={ownRaised}
-          onClick={() => void run(() => actions.setHand(!ownRaised))}
-        >
-          {locked(ownSeat.id)
-            ? ownRaised
-              ? 'You voted ✋'
-              : 'You did not vote'
-            : ownRaised
-              ? 'Lower hand'
-              : ownSeat.alive
-                ? 'Raise hand ✋'
-                : 'Raise hand (ghost vote) ✋'}
-        </Button>
+      {!isStoryteller && ownSeatId && (
+        <p className="text-sm text-slate-400">Raise your hand on the town square.</p>
       )}
 
       {isStoryteller && (

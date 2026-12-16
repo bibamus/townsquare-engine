@@ -6,6 +6,7 @@ import { gameView, voiceView } from '../test/fixtures.js';
 import { DayPanel } from './DayPanel.js';
 import { GamePanel, NightOrderPanel } from './GamePanel.js';
 import { InfoComposer, InfoInbox } from './InfoPanel.js';
+import { TownSquare } from './TownSquare.js';
 
 afterEach(cleanup);
 
@@ -155,30 +156,12 @@ describe('DayPanel', () => {
     expect(screen.getByText('Dead players cannot nominate.')).toBeTruthy();
   });
 
-  it('lets a player raise their hand on an open nomination', async () => {
-    const actions = gameActions();
+  it('points players to the town square to vote', () => {
     const state = day({ nominations: [nomination()] });
-    render(<DayPanel state={state} selfId="c" actions={actions} onResult={vi.fn()} />);
-    expect(screen.getByText('Alice nominates Bob')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /ghost vote/ }));
-    await waitFor(() => expect(actions.setHand).toHaveBeenCalledWith(true));
-  });
-
-  it('shows the clock hand while voting', () => {
-    const state = day({
-      nominations: [
-        nomination({
-          status: 'voting',
-          order: ['s3', 's1', 's2'],
-          clockIndex: 1,
-          hands: { s3: true },
-          tally: 1,
-        }),
-      ],
-    });
     render(<DayPanel state={state} selfId="c" actions={gameActions()} onResult={vi.fn()} />);
-    expect(screen.getByText(/Clock hand: Alice · 1 votes so far/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /You voted/ })).toHaveProperty('disabled', true);
+    expect(screen.getByText('Alice nominates Bob')).toBeTruthy();
+    expect(screen.getByText('Raise your hand on the town square.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Raise hand/ })).toBeNull();
   });
 
   it('lets the storyteller start a hidden vote and execute', async () => {
@@ -215,6 +198,71 @@ describe('DayPanel', () => {
     );
     expect(screen.getByRole('status').textContent).toBe('Bob was executed.');
     expect(screen.queryByRole('button', { name: 'Nominate' })).toBeNull();
+  });
+});
+
+describe('Vote overlay', () => {
+  it('lets a player raise their hand on the town square', async () => {
+    const setHand = vi.fn(ok);
+    const onResult = vi.fn();
+    const state = day({ nominations: [nomination()] });
+    render(<TownSquare state={state} selfId="c" onSetHand={setHand} onResult={onResult} />);
+    const vote = screen.getByRole('region', { name: 'Vote' });
+    expect(within(vote).getByText('Alice → Bob')).toBeTruthy();
+    expect(within(vote).getByRole('status').textContent).toBe('Waiting for the vote to start');
+    fireEvent.click(within(vote).getByRole('button', { name: /ghost vote/ }));
+    await waitFor(() => expect(setHand).toHaveBeenCalledWith(true));
+    expect(onResult).toHaveBeenCalledWith({ ok: true });
+  });
+
+  it('shows the clock hand, tally and locked hands while voting', () => {
+    const state = day({
+      nominations: [
+        nomination({
+          status: 'voting',
+          order: ['s3', 's1', 's2'],
+          clockIndex: 1,
+          hands: { s3: true },
+          tally: 1,
+        }),
+      ],
+    });
+    render(<TownSquare state={state} selfId="c" onSetHand={vi.fn(ok)} />);
+    const vote = screen.getByRole('region', { name: 'Vote' });
+    expect(within(vote).getByRole('status').textContent).toBe('Clock hand: Alice');
+    expect(within(vote).getByTestId('vote-tally').textContent).toBe('1 / 1 votes');
+    expect(within(vote).getByRole('button', { name: /You voted/ })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    expect(screen.getByTestId('clock-hand')).toBeTruthy();
+    expect(screen.getByRole('group', { name: /Cara.*hand raised/ })).toBeTruthy();
+  });
+
+  it('shows the last vote without controls and nothing outside the day', () => {
+    const closed = nomination({ status: 'closed', tally: 2 });
+    const { rerender } = render(
+      <TownSquare state={day({ nominations: [closed] })} selfId="c" onSetHand={vi.fn(ok)} />,
+    );
+    const vote = screen.getByRole('region', { name: 'Vote' });
+    expect(within(vote).getByText('Last vote')).toBeTruthy();
+    expect(within(vote).queryByRole('button')).toBeNull();
+    expect(screen.queryByTestId('clock-hand')).toBeNull();
+
+    rerender(
+      <TownSquare
+        state={makeState({ phase: 'night', nightNumber: 2, nominations: [closed] })}
+        selfId="c"
+      />,
+    );
+    expect(screen.queryByRole('region', { name: 'Vote' })).toBeNull();
+  });
+
+  it('has no hand button for the storyteller', () => {
+    const state = day({ nominations: [nomination()] });
+    render(<TownSquare state={state} selfId="st" onSelectSeat={vi.fn()} />);
+    const vote = screen.getByRole('region', { name: 'Vote' });
+    expect(within(vote).queryByRole('button')).toBeNull();
   });
 });
 

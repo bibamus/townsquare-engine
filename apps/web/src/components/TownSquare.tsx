@@ -1,5 +1,6 @@
 import {
   SQUARE_CHANNEL_ID,
+  type AckResponse,
   type ResolvedRole,
   type RoomState,
   type SeatView,
@@ -7,6 +8,7 @@ import {
 } from '@townsquare/shared';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
 import { Token, type TokenSize } from './Token.js';
+import { VoteOverlay } from './VoteOverlay.js';
 
 /** Characters on the script plus fabled / loric in play, by ID. */
 export function roleIndex(setup: SetupView): Map<string, ResolvedRole> {
@@ -24,6 +26,11 @@ export interface TownSquareProps {
   onSelectSeat?: (seatId: string) => void;
   /** Participants currently speaking in voice. */
   speakingIds?: readonly string[];
+  /** Players: raise or lower their hand from the vote overlay. */
+  onSetHand?: (raised: boolean) => Promise<AckResponse>;
+  onResult?: (res: AckResponse) => void;
+  /** Scale to the parent's width instead of capping at a reading width. */
+  fill?: boolean;
 }
 
 const SEAT_RADIUS = 40;
@@ -41,6 +48,9 @@ export function TownSquare({
   selectedSeatId,
   onSelectSeat,
   speakingIds = [],
+  onSetHand,
+  onResult,
+  fill = false,
 }: TownSquareProps) {
   const { setup, game } = state;
   const roles = roleIndex(setup);
@@ -55,10 +65,26 @@ export function TownSquare({
   const away = new Set(
     state.voice.channels.filter((c) => c.id !== SQUARE_CHANNEL_ID).flatMap((c) => c.memberIds),
   );
+  const seatAngle = (index: number) => (2 * Math.PI * index) / Math.max(count, 1) - Math.PI / 2;
+  const showVote = game.phase === 'day' && nomination !== undefined;
+  const pointerIndex = pointer ? setup.seats.findIndex((s) => s.id === pointer) : -1;
 
   return (
     <section aria-label="Town square" className="w-full">
-      <div className="relative mx-auto aspect-square w-full max-w-[40rem] rounded-full border border-slate-800 bg-slate-900/40">
+      <div
+        className={`relative mx-auto aspect-square w-full ${fill ? '' : 'max-w-[40rem]'} rounded-full border border-slate-800 bg-slate-900/40`}
+      >
+        {showVote && pointerIndex >= 0 && (
+          <div
+            data-testid="clock-hand"
+            aria-hidden
+            className="absolute left-1/2 top-1/2 h-1 origin-left -translate-y-1/2 rounded-full bg-gradient-to-r from-amber-300/10 to-amber-300/80 motion-safe:transition-transform motion-safe:duration-500"
+            style={{
+              width: `${SEAT_RADIUS - 6}%`,
+              transform: `rotate(${seatAngle(pointerIndex)}rad)`,
+            }}
+          />
+        )}
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
           {game.phase !== 'setup' && (
             <p className="text-lg font-semibold text-indigo-200" data-testid="phase">
@@ -70,7 +96,16 @@ export function TownSquare({
               {winnerLabel(game.winner)}
             </p>
           )}
-          {setup.script && (
+          {showVote && (
+            <VoteOverlay
+              state={state}
+              selfId={selfId}
+              nomination={nomination}
+              onSetHand={onSetHand}
+              onResult={onResult}
+            />
+          )}
+          {setup.script && !showVote && (
             <p className="max-w-[50%] truncate font-semibold text-slate-200">
               {setup.script.meta.name}
             </p>
@@ -78,7 +113,7 @@ export function TownSquare({
           <p className="text-sm text-slate-400" data-testid="alive-count">
             {count === 0 ? 'No players yet' : `${alive} / ${count} alive`}
           </p>
-          {setup.tokens.length > 0 && (
+          {setup.tokens.length > 0 && !showVote && (
             <ul className="flex flex-wrap justify-center gap-1" aria-label="Fabled and loric">
               {setup.tokens.map((t) => (
                 <li key={t.id} title={t.name}>
@@ -90,7 +125,7 @@ export function TownSquare({
         </div>
         <ol>
           {setup.seats.map((seat, index) => {
-            const angle = (2 * Math.PI * index) / Math.max(count, 1) - Math.PI / 2;
+            const angle = seatAngle(index);
             return (
               <Seat
                 key={seat.id}

@@ -5,6 +5,7 @@ import {
   type NominationView,
   type ResolvedRole,
   type RoomState,
+  type SeatView,
 } from '@townsquare/shared';
 import { roleIndex } from '../components/TownSquare.js';
 
@@ -63,4 +64,23 @@ export function openNomination(game: GameView): NominationView | undefined {
 export function clockSeat(nomination: NominationView | undefined): string | undefined {
   if (nomination?.status !== 'voting') return undefined;
   return nomination.order[nomination.clockIndex];
+}
+
+export interface HandState {
+  raised: boolean;
+  /** The clock hand has passed this seat: the vote is final. */
+  locked: boolean;
+  /** Alive, or dead with an unused ghost vote (or already raised). */
+  canRaise: boolean;
+}
+
+/** A seat's hand on a nomination. */
+export function handState(nomination: NominationView, seat: SeatView): HandState {
+  const raised = nomination.hands[seat.id] ?? false;
+  return {
+    raised,
+    locked:
+      nomination.status === 'voting' && nomination.order.indexOf(seat.id) < nomination.clockIndex,
+    canRaise: seat.alive || !seat.ghostVoteUsed || raised,
+  };
 }

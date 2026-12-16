@@ -45,10 +45,27 @@ export interface ChatPanelProps {
   selfId: string;
   messages: ChatMessage[];
   send: SendChat;
+  /** False while the panel sits in an inactive tab. */
+  visible?: boolean;
+}
+
+/** Messages from others: whispers to `selfId`, and everything else they can read. */
+export function chatCounts(
+  messages: readonly ChatMessage[],
+  selfId: string,
+): { whispers: number; other: number } {
+  let whispers = 0;
+  let other = 0;
+  for (const m of messages) {
+    if (m.senderId === selfId) continue;
+    if (m.channel !== 'public' && m.recipientId === selfId) whispers++;
+    else other++;
+  }
+  return { whispers, other };
 }
 
 /** Town chat and private whispers; the storyteller can read every whisper. */
-export function ChatPanel({ state, selfId, messages, send }: ChatPanelProps) {
+export function ChatPanel({ state, selfId, messages, send, visible = true }: ChatPanelProps) {
   const isStoryteller = state.storytellerId === selfId;
   const [active, setActive] = useState(TOWN);
   /** Whisper partner picked before any message was exchanged. */
@@ -90,7 +107,7 @@ export function ChatPanel({ state, selfId, messages, send }: ChatPanelProps) {
   useEffect(() => {
     const list = listRef.current;
     if (list) list.scrollTop = list.scrollHeight;
-  }, [current.key, current.messages.length]);
+  }, [current.key, current.messages.length, visible]);
 
   const label = (c: Conversation) => {
     if (!c.members) return 'Town';

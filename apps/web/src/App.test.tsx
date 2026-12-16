@@ -111,6 +111,7 @@ describe('App', () => {
     expect(latestSocket().options).toEqual({ auth: { sessionToken: 'tok' } });
 
     act(() => latestSocket().receive('room:state', roomState));
+    fireEvent.click(screen.getByRole('button', { name: 'Players' }));
     expect(screen.getByTestId('room-code').textContent).toBe('ABC234');
     expect(screen.getByRole('button', { name: 'Close room' })).toBeTruthy();
   });
@@ -150,6 +151,7 @@ describe('App', () => {
     expect(JSON.parse(localStorage.getItem('tse:session:ABC234')!)).toEqual(session);
 
     act(() => latestSocket().receive('room:state', roomState));
+    fireEvent.click(screen.getByRole('button', { name: 'Players' }));
     expect(screen.getByText('(you)')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
 
@@ -165,6 +167,7 @@ describe('App', () => {
     render(<App />);
     expect(latestSocket().options).toEqual({ auth: { sessionToken: 'tok' } });
     act(() => latestSocket().receive('room:state', roomState));
+    fireEvent.click(screen.getByRole('button', { name: 'Players' }));
     expect(screen.getByText('(you)')).toBeTruthy();
   });
 
@@ -220,6 +223,9 @@ describe('App', () => {
       latestSocket().receive('chat:message', message('m2', 'New'));
     });
     expect(screen.getAllByText('New')).toHaveLength(1);
+    // The chat lives in a side drawer, whose tab counts what arrived while it was closed.
+    fireEvent.click(screen.getByRole('tab', { name: 'Chat, 1 unread messages' }));
+    expect(screen.getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe('true');
     // A reconnect replaces the history.
     act(() => latestSocket().receive('chat:history', [message('m3', 'Fresh')]));
     expect(screen.queryByText('Old')).toBeNull();
@@ -238,6 +244,7 @@ describe('App', () => {
     mockFetch({});
     render(<App />);
     act(() => latestSocket().receive('room:state', roomState));
+    fireEvent.click(screen.getByRole('button', { name: 'Players' }));
     fireEvent.click(screen.getByRole('button', { name: 'Leave room' }));
     expect(latestSocket().emitted.map((e) => e.event)).toEqual(['room:leave']);
     act(() => latestSocket().receive('session:ended', { reason: 'left' }));

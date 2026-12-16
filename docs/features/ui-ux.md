@@ -8,23 +8,25 @@ players and the storyteller.
 ## Current state
 
 - React + Tailwind, single dark theme, generic token visuals.
-- Room page: town square on the left, one long sidebar on the right that stacks every panel
-  (game controls, night order, day/voting, voice, chat, seat editor, info, in play), script
-  sheet below. On small screens everything collapses into one long column.
+- Room page: a full-screen game table. The town square fills the screen; an identity card sits
+  top-left, a toolbar top-right (mic, _Players_ dialog with room code / participants, and the
+  storyteller's _Setup_ dialog), and phase / alive count / room code bottom-right. Panels open as
+  drawers from edge rails: _Game_, _Voice_ and _Chat_ on the left; _Characters_, _Night order_
+  (storyteller, at night) and _Grimoire_ (storyteller; opens when a seat is clicked) on the right.
 - Responsive only at a basic level; no sounds, notifications or onboarding.
 
 ## Planned
 
 ### Layout
 
-- [ ] Game-first layout: the town square takes the main area; panels move into tabs or
+- [x] Game-first layout: the town square takes the main area; panels move into tabs or
       collapsible sections (e.g. _Game_, _Voice_, _Chat_, _Script_) instead of one long
       sidebar
-- [ ] Phase-aware UI: show what matters now (night order at night, nominations and the vote
+- [x] Phase-aware UI: show what matters now (night order at night, nominations and the vote
       during the day, setup only in setup) and hide the rest
-- [ ] Voting overlay on the town square (clock hand, raised hands, tally) instead of a
+- [x] Voting overlay on the town square (clock hand, raised hands, tally) instead of a
       separate panel
-- [ ] Unread badges for chat, whispers and private info
+- [x] Unread badges for chat, whispers and private info
 
 ### Mobile
 

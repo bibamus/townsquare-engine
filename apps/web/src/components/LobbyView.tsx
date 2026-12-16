@@ -1,18 +1,16 @@
 import { useState } from 'react';
 import type { RoomState } from '@townsquare/shared';
-import type { ConnectionStatus } from '../lib/useRoomConnection.js';
 import { Button } from './ui.js';
 
 export interface LobbyViewProps {
   state: RoomState;
   selfId: string;
-  status: ConnectionStatus;
   shareUrl: string;
   onLeave: () => void;
   onKick: (playerId: string) => void;
 }
 
-export function LobbyView({ state, selfId, status, shareUrl, onLeave, onKick }: LobbyViewProps) {
+export function LobbyView({ state, selfId, shareUrl, onLeave, onKick }: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const isStoryteller = state.storytellerId === selfId;
   const playerCount = state.participants.filter((p) => p.role === 'player').length;
@@ -28,16 +26,10 @@ export function LobbyView({ state, selfId, status, shareUrl, onLeave, onKick }: 
   };
 
   return (
-    <div className="flex w-full flex-col gap-6">
-      {status === 'reconnecting' && (
-        <p role="status" className="rounded-md bg-amber-500/15 px-4 py-2 text-sm text-amber-200">
-          Connection lost – reconnecting…
-        </p>
-      )}
-
+    <div className="flex w-full flex-col gap-4">
       <section className="flex flex-col items-center gap-2 text-center">
-        <p className="text-sm uppercase tracking-widest text-slate-400">Room code</p>
-        <p className="font-mono text-5xl font-bold tracking-[0.3em]" data-testid="room-code">
+        <p className="text-xs uppercase tracking-widest text-slate-400">Room code</p>
+        <p className="font-mono text-3xl font-bold tracking-[0.3em]" data-testid="room-code">
           {state.code}
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
@@ -48,9 +40,9 @@ export function LobbyView({ state, selfId, status, shareUrl, onLeave, onKick }: 
         </div>
       </section>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
-        <header className="mb-4 flex items-baseline justify-between">
-          <h2 className="text-xl font-semibold">Players</h2>
+      <section className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+        <header className="mb-2 flex items-baseline justify-between">
+          <h3 className="font-semibold">Players</h3>
           <span className="text-sm text-slate-400">
             {playerCount} / {state.maxPlayers}
           </span>
