@@ -5,7 +5,10 @@ import { REMINDER_TEXT_MAX_LENGTH } from './grimoire.js';
 import type { ErrorBody, RoomState } from './rooms.js';
 import type { VoiceConsumerInfo, VoiceEndReason, VoiceJoinResponse } from './voice.js';
 
-export const kickPayloadSchema = z.object({ playerId: z.string().min(1) });
+const idSchema = z.string().min(1).max(100);
+const seatIdSchema = idSchema;
+
+export const kickPayloadSchema = z.object({ playerId: idSchema });
 export type KickPayload = z.infer<typeof kickPayloadSchema>;
 
 /** Script / library contents are validated in depth by the resolver. */
@@ -13,10 +16,10 @@ export const loadScriptPayloadSchema = z.object({ script: z.unknown() });
 export const loadEditionPayloadSchema = z.object({ editionId: z.string().min(1).max(100) });
 export const roomLibraryPayloadSchema = z.object({ library: z.unknown().nullable() });
 export const reorderSeatsPayloadSchema = z.object({
-  seatIds: z.array(z.string().min(1)).max(200),
+  seatIds: z.array(seatIdSchema).max(200),
 });
 export const assignRolePayloadSchema = z.object({
-  seatId: z.string().min(1),
+  seatId: seatIdSchema,
   roleId: z.string().min(1).max(100).nullable(),
 });
 export const setTokensPayloadSchema = z.object({
@@ -27,7 +30,6 @@ export const exportScriptPayloadSchema = z.object({
   strict: z.boolean().optional(),
 });
 
-const seatIdSchema = z.string().min(1).max(100);
 export const setAlivePayloadSchema = z.object({ seatId: seatIdSchema, alive: z.boolean() });
 export const setStatusPayloadSchema = z.object({
   seatId: seatIdSchema,
@@ -51,7 +53,6 @@ export const removeReminderPayloadSchema = z.object({
 export const setGhostVotePayloadSchema = z.object({ seatId: seatIdSchema, used: z.boolean() });
 
 // Game flow
-const idSchema = z.string().min(1).max(100);
 export const endGamePayloadSchema = z.object({ winner: z.enum(['good', 'evil']).nullable() });
 export const sendInfoPayloadSchema = z.object({
   playerIds: z.array(idSchema).min(1).max(50),
@@ -155,7 +156,8 @@ export type AckResponse<T = undefined> =
   | { ok: false; error: ErrorBody };
 export type Ack<T = undefined> = (response: AckResponse<T>) => void;
 
-export type SessionEndReason = 'kicked' | 'left' | 'room_closed';
+/** `expired`: the server closed the room after a period of inactivity or at its maximum age. */
+export type SessionEndReason = 'kicked' | 'left' | 'room_closed' | 'expired';
 
 /** Sent in the Socket.IO handshake (`auth` option). */
 export interface SocketAuth {

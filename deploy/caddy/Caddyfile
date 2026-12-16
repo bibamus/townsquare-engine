@@ -1,0 +1,28 @@
+# Production reverse proxy (docker compose --profile tls), see docs/self-hosting.md.
+# Runs with host networking: the app listens on 127.0.0.1:APP_PORT, coturn on 127.0.0.1:3478.
+{
+	servers :443 {
+		listener_wrappers {
+			# TURN over TLS shares port 443 with HTTPS: TLS connections for TURN_DOMAIN are
+			# decrypted here and forwarded to coturn's plain TCP listener.
+			layer4 {
+				@turn tls sni {$TURN_DOMAIN}
+				route @turn {
+					tls
+					proxy tcp/127.0.0.1:3478
+				}
+			}
+			tls
+		}
+	}
+}
+
+{$PUBLIC_URL} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:{$APP_PORT:3000}
+}
+
+# Only here so that Caddy obtains and renews the certificate used for TURN over TLS.
+{$TURN_DOMAIN} {
+	respond 404
+}

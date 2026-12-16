@@ -96,8 +96,8 @@ To stay safe as an open-source project:
 - Voice: < 300 ms mouth-to-ear latency, works behind NAT/corporate firewalls (TURN over
   TLS/443), up to ~20 participants per room.
 - Works in modern desktop browsers; usable on mobile.
-- In-memory game state + persistence (SQLite/Postgres) so games survive a server
-  restart (nice-to-have for MVP).
+- In-memory game state only; running games are lost on a server restart (persistence
+  is post-MVP).
 
 ---
 
@@ -210,11 +210,11 @@ are shown to the storyteller as informational badges (handled manually):
 │  - Chat + Voice UI   │      voice signaling via Socket.IO  │  - Voice channel mgr    │
 └──────────┬───────────┘                                     │  - mediasoup SFU        │
            │                                                 │    (in-process workers) │
-           ├──── WebRTC audio (direct UDP/TCP) ────────────> └──────┬──────────────────┘
-           │                                                        │
-           │ relay fallback (TURN)                                  │
-           ▼                                                        ▼
-┌──────────────────────────────────────┐                    SQLite / Postgres
+           ├──── WebRTC audio (direct UDP/TCP) ────────────> └─────────────────────────┘
+           │
+           │ relay fallback (TURN)
+           ▼
+┌──────────────────────────────────────┐
 │  coturn (TURN, UDP + TLS/443)        │
 └──────────────────────────────────────┘
 ```
@@ -239,7 +239,7 @@ using short-lived credentials issued by the server (TURN REST API / shared secre
 | Real-time | **Socket.IO** (alt: plain `ws`) | Reconnect & rooms built in, self-hostable |
 | Server | Node.js + **Fastify** | Lightweight HTTP + WS |
 | Validation | **Zod** schemas in `packages/shared` (messages) + **Ajv** (scripts, role libraries); Ajv test against the fetched official `script-schema.json` | Exact compatibility with botc.app's schema |
-| Persistence | **SQLite** (via Drizzle), Postgres optional | Zero-config self hosting |
+| Persistence | In-memory for the MVP; post-MVP: **SQLite** (via Drizzle), Postgres optional | Zero-config self hosting |
 | Voice | **mediasoup** v3 (SFU library, ISC) embedded in the server + `mediasoup-client` (ISC); **coturn** (BSD-3-Clause) for TURN | No separate media server; per-consumer routing gives exact server-side control of who hears whom; scales better than mesh WebRTC for 15–20 people |
 | Testing | Vitest (unit), Playwright (multi-client E2E) | |
 | Deployment | Dockerfile + `docker-compose.yml` (app incl. mediasoup, coturn, optional Caddy for TLS), server also serves built SPA | One-command deploy |
@@ -372,6 +372,7 @@ interface VoiceState {
 - Remaining `special` features (`pointing`, `open-eyes`, `player` signals, `time` /
   `global` modifiers), automation of abilities
 - i18n, theming, custom token art
+- Persistence (games surviving a server restart, SQLite/Postgres)
 - Horizontal scaling (Redis adapter)
 
 ---
@@ -444,7 +445,7 @@ interface VoiceState {
 - [x] Private text whispers between participants; the storyteller sees who talks to whom
       and can read every whisper
 
-### Milestone 6 � Voice chat (�5�7 days)
+### Milestone 6 � Voice chat (�5�7 days)
 - [x] Add `mediasoup` to the server (one worker, one `Router` per room, Opus-only
       codecs); a single `WebRtcServer` port (`RTC_PORT`, UDP + TCP) with
       `RTC_ANNOUNCED_ADDRESS`, published in `docker-compose.yml`
@@ -471,19 +472,18 @@ interface VoiceState {
       on the server; ICE restart on transport failure; a second tab takes over voice)
 - [x] Spike: mediasoup prebuilt worker on a glibc base image (`bookworm-slim`), integration
       tests with a real mediasoup worker validate the consumer-per-channel routing model
-### Milestone 7 — Persistence, hardening & self-hosting (≈3 days)
-- [ ] Persist game state/events to SQLite; restore on restart
-- [ ] Room cleanup (TTL for inactive rooms, close mediasoup routers/transports), rate
+### Milestone 7 — Hardening & self-hosting (≈2 days)
+- [x] Room cleanup (TTL for inactive rooms, close mediasoup routers/transports), rate
       limiting, input validation
-- [ ] Server serves the built SPA; env-based config (`PORT`, `DATABASE_URL`, `PUBLIC_URL`,
+- [x] Server serves the built SPA; env-based config (`PORT`, `PUBLIC_URL`,
       `RTC_ANNOUNCED_ADDRESS`, `RTC_PORT`, `TURN_URLS`, `TURN_SECRET`,
       `ROLE_LIBRARY_DIR`,
       `ROLE_LIBRARY_URLS`)
-- [ ] Compose mounts `./config/roles` → `/data/roles`; `docs/role-libraries.md`
+- [x] Compose mounts `./data/roles` → `/data/roles`; `docs/role-libraries.md`
       explains the format and how to provide official character data
-- [ ] Production compose: TLS (Caddy), coturn with TURN/TLS on 443 (`turns:`), required
+- [x] Production compose: TLS (Caddy), coturn with TURN/TLS on 443 (`turns:`), required
       UDP ports for mediasoup and coturn
-- [ ] `docker compose up` works end-to-end; write `docs/self-hosting.md`
+- [x] `docker compose up` works end-to-end; write `docs/self-hosting.md`
       (domain, ports, firewall, TURN notes)
 
 ### Milestone 8 — Testing & PoC demo (≈2–3 days)
@@ -513,7 +513,9 @@ interface VoiceState {
 4. Remaining `special` features, role library management UI, more storyteller tools
    (automated night prompts)
 5. Mobile-first UI polish, i18n, themes, custom token images
-6. Scaling: Redis pub/sub adapter, multiple server instances
+6. Persistence: store game state/events in SQLite (Postgres optional, `DATABASE_URL`)
+   and restore running games on restart
+7. Scaling: Redis pub/sub adapter, multiple server instances
 
 ---
 

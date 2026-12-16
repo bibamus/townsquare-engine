@@ -36,6 +36,7 @@ import type { Actor, GameFlow } from '../game/game-flow.js';
 import type { GameSetup } from '../game/game-setup.js';
 import type { RoomManager, SessionRef } from '../rooms/room-manager.js';
 import { parsePayload, playerChannel, roomChannel } from './util.js';
+import { socketRateLimiter, type SocketRateLimits } from './rate-limit.js';
 import {
   bindVoiceEvents,
   leaveVoiceOnDisconnect,
@@ -54,15 +55,31 @@ export interface Logger {
   error(obj: unknown, msg?: string): void;
 }
 
+export interface SocketServerOptions {
+  /** Only accept browser connections from this origin (e.g. `https://town.example.com`). */
+  allowedOrigin?: string;
+  /** Per-socket event limits; unlimited when undefined. */
+  rateLimits?: SocketRateLimits;
+}
+
 export function attachSocketServer(
   httpServer: HttpServer,
   rooms: RoomManager,
   log?: Logger,
   voice?: VoiceServices,
+  options: SocketServerOptions = {},
 ): GameServer {
+  const { allowedOrigin, rateLimits } = options;
   const io: GameServer = new Server(httpServer, {
     serveClient: false,
     maxHttpBufferSize: MAX_MESSAGE_BYTES,
+    // Clients without an Origin header (non-browsers) still need a valid session token.
+    allowRequest: allowedOrigin
+      ? (req, callback) => {
+          const origin = req.headers.origin;
+          callback(null, origin === undefined || origin === allowedOrigin);
+        }
+      : undefined,
   });
 
   /** Like {@link handle}, but the action returns data for the ack. */
@@ -119,6 +136,10 @@ export function attachSocketServer(
       io.in(channel).disconnectSockets(true);
     }
   };
+  rooms.onRoomExpired(({ code, playerIds }) => {
+    endSessions(playerIds, 'expired');
+    void voice?.media.closeRoom(code);
+  });
 
   io.use((socket, next) => {
     const token: unknown = socket.handshake.auth?.sessionToken;
@@ -130,6 +151,7 @@ export function attachSocketServer(
 
   io.on('connection', (socket: GameSocket) => {
     const { roomCode, playerId } = socket.data;
+    if (rateLimits) socket.use(socketRateLimiter(rateLimits));
     rooms.connect(roomCode, playerId);
     void socket.join([roomChannel(roomCode), playerChannel(playerId)]);
     socket.emit('chat:history', rooms.chatHistory(roomCode, playerId));

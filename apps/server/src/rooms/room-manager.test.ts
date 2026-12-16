@@ -183,3 +183,57 @@ describe('RoomManager', () => {
     );
   });
 });
+
+describe('RoomManager expiry', () => {
+  const create = (options: { idleTimeoutMs?: number; maxAgeMs?: number; maxRooms?: number }) => {
+    let now = 0;
+    const manager = new RoomManager({ maxPlayers: 20, now: () => now, ...options });
+    return { manager, advance: (ms: number) => (now += ms) };
+  };
+
+  it('closes rooms nobody is connected to', () => {
+    const { manager, advance } = create({ idleTimeoutMs: 1000 });
+    const st = manager.createRoom('Story');
+    const alice = manager.joinRoom(st.roomCode, 'Alice');
+    const expired: string[] = [];
+    manager.onRoomExpired((room) => expired.push(room.code));
+    advance(999);
+    expect(manager.expireRooms()).toEqual([]);
+    advance(1);
+    expect(manager.expireRooms()).toEqual([
+      { code: st.roomCode, playerIds: [st.playerId, alice.playerId] },
+    ]);
+    expect(expired).toEqual([st.roomCode]);
+    expect(manager.roomCount).toBe(0);
+    expect(manager.resolveSession(st.sessionToken)).toBeUndefined();
+  });
+
+  it('keeps rooms with connected participants and restarts the idle time on disconnect', () => {
+    const { manager, advance } = create({ idleTimeoutMs: 1000 });
+    const st = manager.createRoom('Story');
+    manager.connect(st.roomCode, st.playerId);
+    advance(5000);
+    expect(manager.expireRooms()).toEqual([]);
+    manager.disconnect(st.roomCode, st.playerId);
+    advance(999);
+    expect(manager.expireRooms()).toEqual([]);
+    advance(1);
+    expect(manager.expireRooms()).toHaveLength(1);
+  });
+
+  it('closes rooms older than the maximum age', () => {
+    const { manager, advance } = create({ maxAgeMs: 1000 });
+    const st = manager.createRoom('Story');
+    manager.connect(st.roomCode, st.playerId);
+    advance(1000);
+    expect(manager.expireRooms()).toHaveLength(1);
+  });
+
+  it('limits the number of rooms', () => {
+    const { manager } = create({ maxRooms: 1 });
+    manager.createRoom('Story');
+    expect(() => manager.createRoom('Other')).toThrow(
+      expect.objectContaining({ code: 'SERVER_FULL' }),
+    );
+  });
+});

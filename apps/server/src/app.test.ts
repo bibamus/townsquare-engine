@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { buildApp } from './app.js';
 import { DEFAULT_CONFIG_DIR, loadConfig } from './config.js';
+import { DEFAULT_SOCKET_RATE_LIMITS } from './realtime/rate-limit.js';
 
 const baseConfig = { version: '0.0.0', webDistDir: undefined, maxPlayers: 20 };
 
@@ -66,8 +67,17 @@ describe('loadConfig', () => {
       host: '0.0.0.0',
       port: 3000,
       version: '0.0.0',
+      publicUrl: undefined,
+      trustProxy: false,
       webDistDir: undefined,
       maxPlayers: 20,
+      rooms: { idleTimeoutMs: 3_600_000, maxAgeMs: 86_400_000, maxRooms: 500 },
+      rateLimit: {
+        apiPerMinute: 300,
+        createRoomPerMinute: 10,
+        joinRoomPerMinute: 60,
+        socket: DEFAULT_SOCKET_RATE_LIMITS,
+      },
       configDir: DEFAULT_CONFIG_DIR,
       roleLibraryDir: undefined,
       roleLibraryUrls: [],
@@ -126,10 +136,98 @@ describe('loadConfig', () => {
     expect(loadConfig({ MAX_PLAYERS: '12' }).maxPlayers).toBe(12);
   });
 
-  it.each([{ PORT: 'abc' }, { PORT: '0' }, { MAX_PLAYERS: '-1' }, { MAX_PLAYERS: '2.5' }])(
-    'rejects invalid values %o',
-    (env) => {
-      expect(() => loadConfig(env)).toThrow(/Invalid/);
-    },
-  );
+  it('reads PUBLIC_URL and derives the announced address', () => {
+    const config = loadConfig({ PUBLIC_URL: 'https://town.example.org/' });
+    expect(config.publicUrl).toBe('https://town.example.org');
+    expect(config.voice?.announcedAddress).toBe('town.example.org');
+    expect(
+      loadConfig({ PUBLIC_URL: 'https://town.example.org', RTC_ANNOUNCED_ADDRESS: '203.0.113.5' })
+        .voice?.announcedAddress,
+    ).toBe('203.0.113.5');
+    expect(loadConfig({ PUBLIC_URL: 'http://localhost:3000' }).voice?.announcedAddress).toBe(
+      undefined,
+    );
+    expect(() => loadConfig({ PUBLIC_URL: 'ftp://x' })).toThrow(/Invalid PUBLIC_URL/);
+    expect(() => loadConfig({ PUBLIC_URL: 'https://x.org/app' })).toThrow(/Invalid PUBLIC_URL/);
+  });
+
+  it('reads proxy, room and rate limit settings', () => {
+    expect(loadConfig({ TRUST_PROXY: 'true' }).trustProxy).toBe(true);
+    expect(loadConfig({ TRUST_PROXY: 'loopback,uniquelocal' }).trustProxy).toBe(
+      'loopback,uniquelocal',
+    );
+    expect(
+      loadConfig({ ROOM_IDLE_TIMEOUT: '60', ROOM_MAX_AGE: '120', MAX_ROOMS: '5' }).rooms,
+    ).toEqual({ idleTimeoutMs: 60_000, maxAgeMs: 120_000, maxRooms: 5 });
+    expect(loadConfig({ RATE_LIMIT_ENABLED: 'false' }).rateLimit).toBeUndefined();
+    expect(
+      loadConfig({ RATE_LIMIT_CREATE_ROOM_PER_MINUTE: '3' }).rateLimit?.createRoomPerMinute,
+    ).toBe(3);
+  });
+
+  it.each([
+    { PORT: 'abc' },
+    { PORT: '0' },
+    { MAX_PLAYERS: '-1' },
+    { MAX_PLAYERS: '2.5' },
+    { MAX_ROOMS: '0' },
+    { ROOM_IDLE_TIMEOUT: 'x' },
+  ])('rejects invalid values %o', (env) => {
+    expect(() => loadConfig(env)).toThrow(/Invalid/);
+  });
+});
+
+describe('hardening', () => {
+  it('rate limits room creation per IP', async () => {
+    const app = await buildApp({
+      ...baseConfig,
+      rateLimit: {
+        apiPerMinute: 100,
+        createRoomPerMinute: 2,
+        joinRoomPerMinute: 100,
+        socket: DEFAULT_SOCKET_RATE_LIMITS,
+      },
+    });
+    const create = () =>
+      app.inject({ method: 'POST', url: '/api/rooms', payload: { name: 'Alice' } });
+    expect((await create()).statusCode).toBe(201);
+    expect((await create()).statusCode).toBe(201);
+    const limited = await create();
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json().error.code).toBe('RATE_LIMITED');
+    expect((await app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
+    await app.close();
+  });
+
+  it('rejects room creation when the server is full', async () => {
+    const app = await buildApp({
+      ...baseConfig,
+      rooms: { idleTimeoutMs: 1000, maxAgeMs: 1000, maxRooms: 1 },
+    });
+    const create = () =>
+      app.inject({ method: 'POST', url: '/api/rooms', payload: { name: 'Alice' } });
+    expect((await create()).statusCode).toBe(201);
+    const full = await create();
+    expect(full.statusCode).toBe(503);
+    expect(full.json().error.code).toBe('SERVER_FULL');
+    await app.close();
+  });
+
+  it('rejects large bodies and names with control characters', async () => {
+    const app = await buildApp(baseConfig);
+    const big = await app.inject({
+      method: 'POST',
+      url: '/api/rooms',
+      payload: { name: 'A', pad: 'x'.repeat(20_000) },
+    });
+    expect(big.statusCode).toBe(413);
+    const bad = await app.inject({
+      method: 'POST',
+      url: '/api/rooms',
+      payload: { name: 'Al\u0007ice' },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.code).toBe('VALIDATION_ERROR');
+    await app.close();
+  });
 });

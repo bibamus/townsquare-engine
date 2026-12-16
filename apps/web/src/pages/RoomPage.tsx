@@ -38,6 +38,7 @@ const END_MESSAGES: Record<EndReason, string> = {
   left: 'You left the room.',
   kicked: 'You were removed from the room by the storyteller.',
   room_closed: 'The storyteller closed the room.',
+  expired: 'The room was closed after a period of inactivity.',
   invalid_session: 'Your session is no longer valid. The room may have been closed.',
 };
 
@@ -64,7 +65,7 @@ function Room({ code }: { code: string }) {
         <p className="mb-4 text-slate-300">{END_MESSAGES[endReason]}</p>
         <div className="flex gap-2">
           <Button onClick={() => navigate('/')}>Back to home</Button>
-          {endReason !== 'room_closed' && (
+          {endReason !== 'room_closed' && endReason !== 'expired' && (
             <Button variant="secondary" onClick={() => setEndReason(undefined)}>
               Join again
             </Button>

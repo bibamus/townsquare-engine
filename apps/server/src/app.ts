@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { APP_NAME, type ApiErrorResponse, type HealthResponse } from '@townsquare/shared';
@@ -22,11 +23,23 @@ declare module 'fastify' {
   }
 }
 
+/** REST bodies are small JSON objects; scripts and libraries are sent over the socket. */
+const MAX_BODY_BYTES = 16 * 1024;
+const EXPIRY_INTERVAL_MS = 60_000;
+
 export type AppConfig = Pick<ServerConfig, 'version' | 'webDistDir' | 'maxPlayers'> &
   Partial<
     Pick<
       ServerConfig,
-      'configDir' | 'roleLibraryDir' | 'roleLibraryUrls' | 'roleLibraryWatch' | 'voice'
+      | 'configDir'
+      | 'roleLibraryDir'
+      | 'roleLibraryUrls'
+      | 'roleLibraryWatch'
+      | 'voice'
+      | 'publicUrl'
+      | 'trustProxy'
+      | 'rooms'
+      | 'rateLimit'
     >
   >;
 
@@ -34,7 +47,11 @@ export async function buildApp(
   config: AppConfig,
   options: { logger?: boolean; fetch?: typeof fetch; scheduler?: Scheduler } = {},
 ): Promise<FastifyInstance> {
-  const app = Fastify({ logger: options.logger ?? false });
+  const app = Fastify({
+    logger: options.logger ?? false,
+    trustProxy: config.trustProxy ?? false,
+    bodyLimit: MAX_BODY_BYTES,
+  });
 
   const configDir = config.configDir ?? DEFAULT_CONFIG_DIR;
   const registry = await RoleRegistry.create({
@@ -52,7 +69,12 @@ export async function buildApp(
     setupTable: loadSetupTable(configDir),
     scheduler: options.scheduler,
     voiceAvailable: () => media?.available ?? false,
+    ...config.rooms,
   });
+  const expiryTimer = setInterval(() => {
+    for (const { code } of rooms.expireRooms()) app.log.info({ room: code }, 'Room expired');
+  }, EXPIRY_INTERVAL_MS);
+  expiryTimer.unref();
 
   let media: VoiceMedia | undefined;
   if (config.voice) {
@@ -80,12 +102,14 @@ export async function buildApp(
     rooms,
     app.log,
     media && config.voice ? { media, turn: config.voice.turn } : undefined,
+    { allowedOrigin: config.publicUrl, rateLimits: config.rateLimit?.socket },
   );
   app.decorate('rooms', rooms);
   app.decorate('roles', registry);
   app.decorate('io', io);
   app.decorate('voiceMedia', media);
   app.addHook('onClose', async () => {
+    clearInterval(expiryTimer);
     stopWatching?.();
     media?.close();
   });
@@ -115,7 +139,17 @@ export async function buildApp(
     version: config.version,
   }));
 
-  registerRoomRoutes(app, rooms);
+  if (config.rateLimit) {
+    await app.register(fastifyRateLimit, {
+      max: config.rateLimit.apiPerMinute,
+      timeWindow: 60_000,
+      allowList: (request) => !request.url.startsWith('/api/'),
+      errorResponseBuilder: (_request, context) =>
+        new AppError('RATE_LIMITED', `Too many requests, retry in ${context.after}`),
+    });
+  }
+
+  registerRoomRoutes(app, rooms, config.rateLimit);
   registerRoleRoutes(app, registry);
 
   const notFound = { error: { code: 'NOT_FOUND', message: 'Not Found' } } as const;

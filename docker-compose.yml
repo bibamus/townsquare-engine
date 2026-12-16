@@ -11,7 +11,8 @@ services:
       ROLE_LIBRARY_DIR: /data/roles
       RTC_PORT: ${RTC_PORT:-40000}
     ports:
-      - '${PORT:-3000}:${PORT:-3000}'
+      # Behind the bundled Caddy (profile tls) set HTTP_BIND_ADDRESS=127.0.0.1.
+      - '${HTTP_BIND_ADDRESS:-0.0.0.0}:${PORT:-3000}:${PORT:-3000}'
       # Voice media (WebRTC). Set RTC_ANNOUNCED_ADDRESS in .env to the public IP or hostname.
       - '${RTC_PORT:-40000}:${RTC_PORT:-40000}/udp'
       - '${RTC_PORT:-40000}:${RTC_PORT:-40000}/tcp'
@@ -22,6 +23,7 @@ services:
   # Optional TURN relay for players behind strict NATs / firewalls (see docs/voice.md).
   # Start with: docker compose --profile turn up -d
   # Set TURN_SECRET (shared with the app) and TURN_URLS in .env.
+  # TURN over TLS (turns:…:443) is terminated by the bundled Caddy (profile tls).
   coturn:
     image: coturn/coturn:4.6
     profiles: [turn]
@@ -40,10 +42,36 @@ services:
         [ -n "$$TURN_SECRET" ] || { echo 'TURN_SECRET is not set (see .env.example)' >&2; exit 1; }
         exec turnserver --listening-port=3478 --fingerprint --use-auth-secret \
           --static-auth-secret="$$TURN_SECRET" --realm="$$TURN_REALM" \
-          --min-port=49160 --max-port=49200 --no-cli --no-tlsv1 --no-tlsv1_1 \
+          --min-port=49160 --max-port=49200 --no-cli --no-tls --no-dtls \
           --no-multicast-peers --denied-peer-ip=10.0.0.0-10.255.255.255 \
           --denied-peer-ip=172.16.0.0-172.31.255.255 \
           --denied-peer-ip=192.168.0.0-192.168.255.255 --log-file=stdout $$TURN_EXTRA_ARGS
 
-  # Added in later milestones (see docs/mvp-plan.md):
-  # - caddy:   automatic TLS reverse proxy (Milestone 7)
+  # Optional HTTPS reverse proxy with automatic certificates (see docs/self-hosting.md).
+  # Serves PUBLIC_URL and shares port 443 with TURN over TLS for TURN_DOMAIN.
+  # Start with: docker compose --profile tls --profile turn up -d
+  caddy:
+    build: ./deploy/caddy
+    image: townsquare-caddy:latest
+    profiles: [tls]
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      TURN_DOMAIN: ${TURN_DOMAIN:-}
+      APP_PORT: ${PORT:-3000}
+    entrypoint:
+      - sh
+      - -c
+      - |
+        [ -n "$$PUBLIC_URL" ] || { echo 'PUBLIC_URL is not set (see .env.example)' >&2; exit 1; }
+        [ -n "$$TURN_DOMAIN" ] || { echo 'TURN_DOMAIN is not set (see .env.example)' >&2; exit 1; }
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:

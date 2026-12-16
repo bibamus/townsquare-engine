@@ -34,23 +34,27 @@ allowed to hear.
 | Variable                | Default   | Description                                                      |
 | ----------------------- | --------- | ---------------------------------------------------------------- |
 | `VOICE_ENABLED`         | `true`    | `false` disables voice (channels still exist, no audio)          |
-| `RTC_ANNOUNCED_ADDRESS` | –         | Public IP or hostname clients use to reach the media port        |
+| `RTC_ANNOUNCED_ADDRESS` | –         | Public IP or hostname clients use to reach the media port; defaults to the `PUBLIC_URL` host |
 | `RTC_PORT`              | `40000`   | Single port for all media, **UDP and TCP**                       |
 | `RTC_LISTEN_IP`         | `0.0.0.0` | Local bind address                                               |
 | `TURN_URLS`             | –         | Comma-separated `stun:` / `turn:` / `turns:` URLs sent to clients |
 | `TURN_SECRET`           | –         | coturn `static-auth-secret`; enables time-limited credentials    |
 | `TURN_TTL`              | `43200`   | TURN credential lifetime in seconds (max. 7 days)                |
 
-Without `RTC_ANNOUNCED_ADDRESS` the server announces `127.0.0.1`, which only works when
+Without an announced address the server announces `127.0.0.1`, which only works when
 the browser runs on the same machine (local development). If the media server can't start,
 the app keeps running without voice and logs a warning.
 
 ## Self-hosting
 
+See [self-hosting.md](self-hosting.md) for a complete public deployment (HTTPS, TURN over
+TLS on port 443, firewall). In short:
+
 1. Open `RTC_PORT` (UDP and TCP) in the firewall; `docker-compose.yml` publishes it.
-2. Set `RTC_ANNOUNCED_ADDRESS` in `.env` to the server's public IP (or a DNS name).
+2. Set `PUBLIC_URL` (or `RTC_ANNOUNCED_ADDRESS`) in `.env` so the server announces its public
+   address.
 3. Browsers only allow microphone access on `https://` (or `localhost`), so put the app
-   behind a TLS reverse proxy for anything but local testing.
+   behind a TLS reverse proxy (the bundled Caddy, profile `tls`) for anything but local testing.
 
 Most players connect directly to the media port. For players behind strict NATs or
 firewalls that block UDP, run the bundled coturn relay:
@@ -59,6 +63,8 @@ firewalls that block UDP, run the bundled coturn relay:
 # .env
 TURN_SECRET=a-long-random-string
 TURN_URLS=turn:turn.example.com:3478?transport=udp,turn:turn.example.com:3478?transport=tcp
+# With the tls profile and TURN_DOMAIN=turn.example.com, also add:
+#   turns:turn.example.com:443?transport=tcp
 # Only if the host itself is behind NAT:
 # TURN_EXTRA_ARGS=--external-ip=203.0.113.10
 

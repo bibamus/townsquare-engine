@@ -24,7 +24,8 @@ export const playerNameSchema = z
   .string()
   .trim()
   .min(1, 'Name is required')
-  .max(PLAYER_NAME_MAX_LENGTH, `Name must be at most ${PLAYER_NAME_MAX_LENGTH} characters`);
+  .max(PLAYER_NAME_MAX_LENGTH, `Name must be at most ${PLAYER_NAME_MAX_LENGTH} characters`)
+  .regex(/^[^\p{Cc}]*$/u, 'Name must not contain control characters');
 
 export const roomCodeSchema = z
   .string()
@@ -172,6 +173,8 @@ export type ErrorCode =
   | 'INVALID_PHASE'
   | 'NOT_ALLOWED'
   | 'VOICE_UNAVAILABLE'
+  | 'RATE_LIMITED'
+  | 'SERVER_FULL'
   | 'INTERNAL_ERROR';
 
 export interface ErrorBody {

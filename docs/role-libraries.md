@@ -106,6 +106,21 @@ available at `GET /api/roles`.
 `docker compose` mounts `./data/roles` at `/data/roles` (read-only) and sets
 `ROLE_LIBRARY_DIR=/data/roles`. Drop your library files there and restart the container.
 
+### Providing official character data
+
+Townsquare Engine does not ship, download or reproduce any official character texts or
+icons; the repository only contains the original demo library. To use scripts that reference
+official characters by ID, the operator supplies the definitions, for example:
+
+- a role library you are allowed to use (in the format above), placed in `./data/roles/` or
+  referenced via `ROLE_LIBRARY_URLS`;
+- scripts with full character definitions (e.g. exported "with full definitions" from a tool
+  you have the data in), which need no library at all;
+- a per-room library uploaded by the storyteller in the setup panel.
+
+Without such data, unknown IDs stay placeholders and can't be put in the bag. Make sure you
+have the rights to the texts and images you host.
+
 ## Setup table
 
 `config/rules/setup-table.json` defines the townsfolk/outsider/minion/demon counts per

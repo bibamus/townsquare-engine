@@ -56,7 +56,12 @@ export function bindVoiceEvents(
     ended: (socketId, reason) => io.to(socketId).emit('voice:ended', { reason }),
     speaking: (roomCode, speakerIds) => {
       const voice = rooms.findVoice(roomCode);
-      if (!voice) return;
+      if (!voice) {
+        for (const key of lastSpeaking.keys()) {
+          if (key.startsWith(`${roomCode}:`)) lastSpeaking.delete(key);
+        }
+        return;
+      }
       const storytellerId = voice.rules().storytellerId;
       for (const listenerId of rooms.getPlayerIds(roomCode)) {
         const visible = speakerIds.filter(

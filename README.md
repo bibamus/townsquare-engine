@@ -56,9 +56,12 @@ docker compose up -d --build
 The app is then available on <http://localhost:3000>. Health check: `GET /api/health`.
 Put role library files into `./data/roles/` (mounted read-only at `/data/roles`).
 
-Voice chat needs the media port `40000` (UDP and TCP) reachable and `RTC_ANNOUNCED_ADDRESS`
-set to the server's public address; an optional coturn relay is included
-(`docker compose --profile turn up -d`). See [docs/voice.md](docs/voice.md).
+Voice chat needs the media port `40000` (UDP and TCP) reachable and `PUBLIC_URL` or
+`RTC_ANNOUNCED_ADDRESS` set to the server's public address; an optional coturn relay is
+included (`docker compose --profile turn up -d`). See [docs/voice.md](docs/voice.md).
+
+For a public server with HTTPS (bundled Caddy), TURN over TLS on port 443, firewall rules and
+limits, see [docs/self-hosting.md](docs/self-hosting.md).
 
 ## License
 

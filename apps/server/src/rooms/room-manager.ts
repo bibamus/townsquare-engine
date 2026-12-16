@@ -30,6 +30,8 @@ interface RoomRecord {
   code: string;
   storytellerId: string;
   createdAt: number;
+  /** When the last participant disconnected; `undefined` while someone is connected. */
+  emptySince: number | undefined;
   /** Insertion order is join order. */
   players: Map<string, PlayerRecord>;
   setup: GameSetup;
@@ -55,6 +57,12 @@ export interface LeaveResult {
   affectedPlayerIds: string[];
 }
 
+export interface ExpiredRoom {
+  code: string;
+  /** Everyone whose session ended, including the storyteller. */
+  playerIds: string[];
+}
+
 export interface RoomManagerOptions {
   /** Maximum number of players per room, excluding the storyteller. */
   maxPlayers: number;
@@ -66,6 +74,13 @@ export interface RoomManagerOptions {
   scheduler?: Scheduler;
   /** Whether the voice media server is running. */
   voiceAvailable?: () => boolean;
+  /** Close rooms nobody has been connected to for this long (see {@link RoomManager.expireRooms}). */
+  idleTimeoutMs?: number;
+  /** Close rooms this long after they were created, even if someone is still connected. */
+  maxAgeMs?: number;
+  /** Maximum number of open rooms on this server. */
+  maxRooms?: number;
+  now?: () => number;
 }
 
 const EMPTY_CATALOG = new RoleCatalog([]);
@@ -75,14 +90,21 @@ export class RoomManager {
   private readonly rooms = new Map<string, RoomRecord>();
   private readonly sessions = new Map<string, SessionRef>();
   private changeListener: ((roomCode: string) => void) | undefined;
+  private expiryListener: ((room: ExpiredRoom) => void) | undefined;
+  private readonly now: () => number;
 
-  constructor(private readonly options: RoomManagerOptions) {}
+  constructor(private readonly options: RoomManagerOptions) {
+    this.now = options.now ?? Date.now;
+  }
 
   get roomCount(): number {
     return this.rooms.size;
   }
 
   createRoom(storytellerName: string): SessionInfo {
+    if (this.options.maxRooms !== undefined && this.rooms.size >= this.options.maxRooms) {
+      throw new AppError('SERVER_FULL', 'This server has too many open rooms, try again later');
+    }
     const code = this.generateRoomCode();
     const storyteller = this.createPlayer(storytellerName, 'storyteller');
     const setup = new GameSetup({
@@ -91,10 +113,12 @@ export class RoomManager {
       randomInt: this.options.randomInt,
     });
     const voice = new VoiceChannels(storyteller.id);
+    const createdAt = this.now();
     this.rooms.set(code, {
       code,
       storytellerId: storyteller.id,
-      createdAt: Date.now(),
+      createdAt,
+      emptySince: createdAt,
       players: new Map([[storyteller.id, storyteller]]),
       setup,
       game: new GameFlow({
@@ -112,6 +136,34 @@ export class RoomManager {
   /** Called when a room changes on its own (e.g. the voting clock hand moves). */
   onRoomChange(listener: (roomCode: string) => void): void {
     this.changeListener = listener;
+  }
+
+  /** Called for every room closed by {@link expireRooms}. */
+  onRoomExpired(listener: (room: ExpiredRoom) => void): void {
+    this.expiryListener = listener;
+  }
+
+  /**
+   * Closes rooms that nobody has been connected to for `idleTimeoutMs`, and rooms older than
+   * `maxAgeMs`. Called periodically by the server.
+   */
+  expireRooms(): ExpiredRoom[] {
+    const now = this.now();
+    const { idleTimeoutMs, maxAgeMs } = this.options;
+    const expired: ExpiredRoom[] = [];
+    for (const room of [...this.rooms.values()]) {
+      const idle =
+        idleTimeoutMs !== undefined &&
+        room.emptySince !== undefined &&
+        now - room.emptySince >= idleTimeoutMs;
+      const tooOld = maxAgeMs !== undefined && now - room.createdAt >= maxAgeMs;
+      if (!idle && !tooOld) continue;
+      const result = { code: room.code, playerIds: [...room.players.keys()] };
+      this.closeRoom(room.code);
+      expired.push(result);
+      this.expiryListener?.(result);
+    }
+    return expired;
   }
 
   joinRoom(roomCode: string, name: string): SessionInfo {
@@ -272,13 +324,16 @@ export class RoomManager {
 
   connect(roomCode: string, playerId: string): void {
     this.requirePlayer(roomCode, playerId).connections += 1;
+    this.requireRoom(roomCode).emptySince = undefined;
   }
 
   /** Returns false if the player no longer exists (e.g. was kicked). */
   disconnect(roomCode: string, playerId: string): boolean {
-    const player = this.rooms.get(roomCode)?.players.get(playerId);
-    if (!player) return false;
+    const room = this.rooms.get(roomCode);
+    const player = room?.players.get(playerId);
+    if (!room || !player) return false;
     player.connections = Math.max(0, player.connections - 1);
+    this.updateEmptySince(room);
     return true;
   }
 
@@ -323,6 +378,13 @@ export class RoomManager {
     room.players.delete(playerId);
     room.setup.removeSeat(playerId);
     room.voice.removeParticipant(playerId);
+    this.updateEmptySince(room);
+  }
+
+  private updateEmptySince(room: RoomRecord): void {
+    const connected = [...room.players.values()].some((p) => p.connections > 0);
+    if (connected) room.emptySince = undefined;
+    else room.emptySince ??= this.now();
   }
 
   private registerSession(roomCode: string, player: PlayerRecord): SessionInfo {
