@@ -97,7 +97,7 @@ export function DayPanel({ state, selfId, actions, onResult }: DayPanelProps) {
         )
       )}
 
-      {isStoryteller && !decided && open?.status !== 'voting' && (
+      {isStoryteller && !decided && !open && (
         <ExecuteForm
           state={state}
           busy={busy}

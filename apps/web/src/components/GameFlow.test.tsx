@@ -203,7 +203,18 @@ describe('DayPanel', () => {
     const hands = screen.getByRole('list', { name: 'Hands' });
     fireEvent.click(within(hands).getByRole('button', { name: /Cara/ }));
     await waitFor(() => expect(actions.setHand).toHaveBeenCalledWith(true, 's3'));
+    // No execution while a nomination is open.
+    expect(screen.queryByLabelText('Execute')).toBeNull();
+  });
 
+  it('lets the storyteller execute once no nomination is open', async () => {
+    const actions = gameActions();
+    const state = day({
+      nominations: [{ ...nomination(), status: 'closed', tally: 2 }],
+      block: { seatId: 's2', votes: 2 },
+      votesNeeded: 3,
+    });
+    render(<DayPanel state={state} selfId="st" actions={actions} onResult={vi.fn()} />);
     expect((screen.getByLabelText('Execute') as HTMLSelectElement).value).toBe('s2');
     fireEvent.click(screen.getByRole('button', { name: 'Execute' }));
     await waitFor(() => expect(actions.execute).toHaveBeenCalledWith('s2'));

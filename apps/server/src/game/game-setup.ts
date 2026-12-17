@@ -139,15 +139,14 @@ export class GameSetup {
   }
 
   setRoomLibrary(input: unknown): void {
-    if (input === null) {
-      this.roomLibrary = undefined;
-    } else {
+    let roomLibrary: RoomLibrary | undefined;
+    if (input !== null) {
       const result = parseRoleLibrary(input, { id: 'room', name: 'Room library' });
       if (!result.ok) {
         throw new AppError('INVALID_LIBRARY', result.errors.slice(0, 10).join('\n'));
       }
       const library = result.value;
-      this.roomLibrary = {
+      roomLibrary = {
         layer: { tier: 'room-library', library },
         info: {
           id: library.id,
@@ -159,11 +158,24 @@ export class GameSetup {
         },
       };
     }
-    // Re-resolve so placeholders pick up (or lose) the new definitions.
+    // Re-resolve so placeholders pick up (or lose) the new definitions. The change is all or
+    // nothing: a library the loaded script cannot be resolved with is rejected.
+    let script: ResolvedScript | undefined;
     if (this.rawScript) {
-      const result = resolveScript(this.rawScript, this.catalog);
-      if (result.ok) this.applyScript(result.value);
+      const result = resolveScript(this.rawScript, this.options.catalog().with(roomLibrary?.layer));
+      if (!result.ok) {
+        throw new AppError(
+          'INVALID_LIBRARY',
+          [
+            'The loaded script cannot be used with this library:',
+            ...result.errors.slice(0, 10),
+          ].join('\n'),
+        );
+      }
+      script = result.value;
     }
+    this.roomLibrary = roomLibrary;
+    if (script) this.applyScript(script);
   }
 
   private applyScript(script: ResolvedScript): void {

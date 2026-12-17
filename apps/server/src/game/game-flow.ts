@@ -369,9 +369,9 @@ export class GameFlow {
     if (this.execution !== undefined) {
       throw new AppError('NOT_ALLOWED', 'Today’s execution has already been decided');
     }
-    if (this.nominations.some((n) => n.status === 'voting')) {
-      throw new AppError('NOT_ALLOWED', 'Wait for the vote to finish');
-    }
+    const open = this.nominations.find((n) => n.status !== 'closed');
+    if (open?.status === 'voting') throw new AppError('NOT_ALLOWED', 'Wait for the vote to finish');
+    if (open) throw new AppError('NOT_ALLOWED', 'Start or cancel the open nomination first');
     if (seatId !== null) this.setup.setAlive(seatId, false);
     this.execution = seatId;
   }

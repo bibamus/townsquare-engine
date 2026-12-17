@@ -182,7 +182,10 @@ export class VoiceMedia {
     return this.enqueue(roomCode, async () => {
       const room = await this.room(roomCode);
       const previous = room.peers.get(playerId);
-      if (previous) this.closePeer(roomCode, room, previous);
+      if (previous) {
+        this.closePeer(roomCode, room, previous);
+        if (previous.socketId !== socketId) this.events.ended(previous.socketId, 'replaced');
+      }
       const appData = { playerId };
       const transportOptions: types.WebRtcTransportOptions = {
         webRtcServer: this.webRtcServer,
@@ -335,7 +338,10 @@ export class VoiceMedia {
     );
   }
 
-  /** Ends the participant's voice session (only the given socket's, if set). */
+  /**
+   * Ends the participant's voice session (only the given socket's, if set). The room's router
+   * is closed once nobody is left in voice.
+   */
   leave(roomCode: string, playerId: string, socketId?: string): Promise<boolean> {
     if (!this.rooms.has(roomCode)) return Promise.resolve(false);
     return this.enqueue(roomCode, async () => {
@@ -343,6 +349,7 @@ export class VoiceMedia {
       const peer = room.peers.get(playerId);
       if (!peer || (socketId !== undefined && peer.socketId !== socketId)) return false;
       this.closePeer(roomCode, room, peer);
+      if (room.peers.size === 0) await this.closeRoomNow(roomCode, undefined);
       return true;
     });
   }
@@ -359,6 +366,10 @@ export class VoiceMedia {
       const room = await this.room(roomCode);
       for (const peer of [...room.peers.values()]) {
         if (!access.has(peer.playerId)) this.closePeer(roomCode, room, peer);
+      }
+      if (room.peers.size === 0) {
+        await this.closeRoomNow(roomCode, undefined);
+        return;
       }
       for (const receiver of room.peers.values()) {
         for (const sender of room.peers.values()) {
@@ -380,7 +391,14 @@ export class VoiceMedia {
               this.events.consumerClosed(receiver.socketId, existing.id);
             }
             if (wanted && !receiver.consumers.has(key)) {
-              await this.consume(room, receiver, sender, kind, producer);
+              // One failing consumer must not keep the rest of the room out of sync.
+              try {
+                await this.consume(room, receiver, sender, kind, producer);
+              } catch (err) {
+                this.options.log.warn(
+                  `Cannot forward ${kind} from ${sender.playerId} to ${receiver.playerId}: ${String(err)}`,
+                );
+              }
             }
           }
         }
@@ -411,6 +429,10 @@ export class VoiceMedia {
     }
     room.peers.clear();
     room.router.close();
+    if (room.speaking.length > 0) {
+      room.speaking = [];
+      this.events.speaking(roomCode, []);
+    }
   }
 
   private async consume(

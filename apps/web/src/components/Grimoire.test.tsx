@@ -17,7 +17,7 @@ const roles = [
   role('alpha', 'townsfolk', {
     ability: 'Alpha ability.',
     reminders: ['Alpha mark'],
-    image: ['a.png', 'a-evil.png'],
+    image: ['https://img.example/a.png', 'https://img.example/a-evil.png'],
   }),
   role('beta', 'minion', { remindersGlobal: ['Beta global'] }),
   role('wanderer', 'traveller', { reminders: ['Seen'] }),
@@ -79,9 +79,11 @@ describe('Token', () => {
   it('uses the alignment-specific image and falls back to initials', () => {
     const { container, rerender } = render(<Token role={roles[0]} alignment="evil" />);
     const img = container.querySelector('img')!;
-    expect(img.getAttribute('src')).toBe('a-evil.png');
+    expect(img.getAttribute('src')).toBe('https://img.example/a-evil.png');
     fireEvent.error(img);
     expect(container.textContent).toBe('AL');
+    rerender(<Token role={{ ...roles[0]!, image: 'javascript:alert(1)' }} />);
+    expect(container.querySelector('img')).toBeNull();
     rerender(<Token role={undefined} />);
     expect(container.textContent).toBe('?');
   });

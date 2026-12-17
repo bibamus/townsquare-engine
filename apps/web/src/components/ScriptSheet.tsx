@@ -5,6 +5,7 @@ import {
   type ScriptView,
   type Team,
 } from '@townsquare/shared';
+import { safeImageUrl } from '../lib/url.js';
 import { RichText } from './RichText.js';
 import { Token } from './Token.js';
 
@@ -73,20 +74,15 @@ function safeUrl(url: string | undefined): string | undefined {
 /** The public character sheet: characters by team, jinxes and night order. */
 export function ScriptSheet({ script }: { script: ScriptView }) {
   const names = new Map(script.roles.map((r) => [r.id, r.name]));
+  const logo = safeImageUrl(script.meta.logo);
   return (
     <section
       className="rounded-xl border border-slate-800 bg-slate-900/60 p-6"
       aria-label="Character sheet"
     >
       <header className="mb-4 flex flex-col items-center gap-2 text-center">
-        {script.meta.logo && (
-          <img src={script.meta.logo} alt="" className="max-h-32 max-w-full object-contain" />
-        )}
-        <h2
-          className={
-            script.meta.logo && script.meta.hideTitle ? 'sr-only' : 'text-xl font-semibold'
-          }
-        >
+        {logo && <img src={logo} alt="" className="max-h-32 max-w-full object-contain" />}
+        <h2 className={logo && script.meta.hideTitle ? 'sr-only' : 'text-xl font-semibold'}>
           {script.meta.name}
         </h2>
         {script.meta.author && <p className="text-sm text-slate-400">by {script.meta.author}</p>}

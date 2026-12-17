@@ -245,7 +245,13 @@ export class VoiceClient {
       signal.subscribe('voice:consumer', (info) => void this.onConsumer(info)),
       signal.subscribe('voice:consumerClosed', ({ consumerId }) => this.closeReceiver(consumerId)),
       signal.subscribe('voice:speaking', ({ playerIds }) => this.update({ speaking: playerIds })),
-      signal.subscribe('voice:ended', () => this.fail('The voice server is unavailable.')),
+      signal.subscribe('voice:ended', ({ reason }) =>
+        this.fail(
+          reason === 'replaced'
+            ? 'Voice chat was opened in another tab.'
+            : 'The voice server is unavailable.',
+        ),
+      ),
     );
   }
 

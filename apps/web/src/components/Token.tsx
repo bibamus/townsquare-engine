@@ -7,6 +7,7 @@ import {
   type Role,
   type Team,
 } from '@townsquare/shared';
+import { safeImageUrl } from '../lib/url.js';
 
 const TEAM_RINGS: Record<Team, string> = {
   townsfolk: 'border-sky-400',
@@ -59,7 +60,7 @@ export function Token({
   /** Print the character name on the token, like a physical token. */
   showName?: boolean;
 }) {
-  const image = role ? tokenImage(role, alignment) : undefined;
+  const image = role ? safeImageUrl(tokenImage(role, alignment)) : undefined;
   const [failed, setFailed] = useState<string>();
   const showImage = image !== undefined && failed !== image;
 

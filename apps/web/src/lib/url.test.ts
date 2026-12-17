@@ -8,6 +8,9 @@ describe('safeImageUrl', () => {
     expect(safeImageUrl('data:text/html,<p>')).toBeUndefined();
     expect(safeImageUrl('javascript:alert(1)')).toBeUndefined();
     expect(safeImageUrl('bg.jpg')).toBeUndefined();
+    expect(safeImageUrl('/icons/bg.jpg')).toBe('/icons/bg.jpg');
+    expect(safeImageUrl('//evil.example/bg.jpg')).toBeUndefined();
+    expect(safeImageUrl('/\\evil.example/bg.jpg')).toBeUndefined();
     expect(safeImageUrl(undefined)).toBeUndefined();
   });
 });

@@ -135,4 +135,4 @@ export interface VoiceConsumerInfo {
 /** Largest video tile height a client may report (`voice:setVideoTile`). */
 export const VIDEO_TILE_MAX_HEIGHT = 4320;
 
-export type VoiceEndReason = 'unavailable';
+export type VoiceEndReason = 'unavailable' | 'replaced';

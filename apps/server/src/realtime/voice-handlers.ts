@@ -52,7 +52,8 @@ export function bindVoiceEvents(
   media: VoiceMedia,
   broadcastState: (roomCode: string) => void,
 ): void {
-  const lastSpeaking = new Map<string, string>();
+  /** Last `voice:speaking` sent per room and listener (absent: nobody audible). */
+  const lastSpeaking = new Map<string, Map<string, string>>();
   media.events = {
     consumer: (socketId, consumer) => io.to(socketId).emit('voice:consumer', consumer),
     consumerClosed: (socketId, consumerId) =>
@@ -61,23 +62,25 @@ export function bindVoiceEvents(
     speaking: (roomCode, speakerIds) => {
       const voice = rooms.findVoice(roomCode);
       if (!voice) {
-        for (const key of lastSpeaking.keys()) {
-          if (key.startsWith(`${roomCode}:`)) lastSpeaking.delete(key);
-        }
+        lastSpeaking.delete(roomCode);
         return;
       }
       const storytellerId = voice.rules().storytellerId;
+      const previous = lastSpeaking.get(roomCode);
+      // Rebuilt from the current participants, so listeners who left are forgotten.
+      const next = new Map<string, string>();
       for (const listenerId of rooms.getPlayerIds(roomCode)) {
         const visible = speakerIds.filter(
           (id) =>
             id === listenerId || listenerId === storytellerId || voice.canHear(listenerId, id),
         );
-        const key = `${roomCode}:${listenerId}`;
-        if ((lastSpeaking.get(key) ?? '') === visible.join()) continue;
-        if (visible.length === 0) lastSpeaking.delete(key);
-        else lastSpeaking.set(key, visible.join());
+        const key = visible.join();
+        if (key !== '') next.set(listenerId, key);
+        if ((previous?.get(listenerId) ?? '') === key) continue;
         io.to(playerChannel(listenerId)).emit('voice:speaking', { playerIds: visible });
       }
+      if (next.size > 0) lastSpeaking.set(roomCode, next);
+      else lastSpeaking.delete(roomCode);
     },
     unavailable: () => {
       for (const code of rooms.roomCodes()) broadcastState(code);
@@ -132,7 +135,9 @@ export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
       const joined = await media.join(roomCode, playerId, socket.id);
       const voice = rooms.findVoice(roomCode);
       if (!voice?.has(playerId)) {
-        await media.leave(roomCode, playerId, socket.id);
+        // The room closed meanwhile: drop its router too, not only this session.
+        if (voice) await media.leave(roomCode, playerId, socket.id);
+        else await media.closeRoom(roomCode);
         throw new AppError('PLAYER_NOT_FOUND', 'Player not found');
       }
       voice.setJoined(playerId, true);

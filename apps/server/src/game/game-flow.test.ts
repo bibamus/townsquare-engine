@@ -389,6 +389,15 @@ describe('GameFlow', () => {
       expect(game.view('st', true).execution).toBeNull();
     });
 
+    it('cannot execute while a nomination is open', () => {
+      const { game, seatIds } = startedDay();
+      game.nominate(as('p0'), undefined, seatIds[1]!);
+      expect(code(() => game.execute(seatIds[1]!))).toBe('NOT_ALLOWED');
+      game.cancelNomination(game.view('st', true).nominations[0]!.id);
+      game.execute(seatIds[1]!);
+      expect(game.view('st', true).execution).toBe(seatIds[1]);
+    });
+
     it('stops the clock when the vote is cancelled', () => {
       const { game, clock, seatIds } = startedDay();
       game.nominate(as('p0'), undefined, seatIds[1]!);

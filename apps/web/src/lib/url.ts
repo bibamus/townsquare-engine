@@ -1,6 +1,11 @@
-/** An image URL from a script, if it is http(s) or an inline data image. */
+/**
+ * An image URL from a script or role library, if it is http(s), an inline data image or a
+ * root-relative path on this server.
+ */
 export function safeImageUrl(url: string | undefined): string | undefined {
   if (!url) return undefined;
+  // `//host` and `/\host` are protocol-relative URLs to other hosts.
+  if (/^\/(?![/\\])/.test(url)) return url;
   try {
     const parsed = new URL(url);
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.href;
