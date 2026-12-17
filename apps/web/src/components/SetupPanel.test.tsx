@@ -4,6 +4,7 @@ import type { ResolvedRole, RoleCatalogResponse, RoomState } from '@townsquare/s
 import type { SetupActions } from '../lib/useRoomConnection.js';
 import { gameView, voiceView } from '../test/fixtures.js';
 import { MyCharacter, ScriptSheet } from './ScriptSheet.js';
+import { ScriptPanel } from './ScriptPanel.js';
 import { SetupPanel } from './SetupPanel.js';
 
 const role = (id: string, team: ResolvedRole['team'], extra: Partial<ResolvedRole> = {}) =>
@@ -55,11 +56,12 @@ const state: RoomState = {
       { id: 's2', playerId: 'b', alive: true, ghostVoteUsed: false, reminders: [] },
     ],
     tokens: [],
-    distribution: null,
+    distribution: { townsfolk: 1, outsider: 0, minion: 0, demon: 1 },
     storyteller: {
       scriptWarnings: ['Unknown character "mystery"'],
       assignmentWarnings: ['1 seat(s) have no character'],
       roomLibrary: null,
+      bag: ['alpha'],
     },
   },
   game: gameView(),
@@ -82,13 +84,15 @@ function actions(): SetupActions {
     setRoomLibrary: ok(),
     reorderSeats: ok(),
     assignRole: ok(),
-    randomize: vi.fn(
+    setBag: ok(),
+    fillBag: vi.fn(
       async () =>
         ({
           ok: false,
           error: { code: 'SETUP_FAILED', message: 'No setup' },
         }) as const,
     ),
+    dealBag: ok(),
     setTokens: ok(),
     exportScript: vi.fn(async () => ({ ok: true as const, data: [] as unknown[] })),
   };
@@ -96,12 +100,12 @@ function actions(): SetupActions {
 
 afterEach(cleanup);
 
-describe('SetupPanel', () => {
+describe('ScriptPanel', () => {
   const renderPanel = () => {
     const a = actions();
     const onResult = vi.fn();
     render(
-      <SetupPanel
+      <ScriptPanel
         state={state}
         actions={a}
         onResult={onResult}
@@ -113,6 +117,7 @@ describe('SetupPanel', () => {
 
   it('loads editions and pasted scripts', async () => {
     const { a } = renderPanel();
+    expect(screen.getByText('Test Script')).toBeTruthy();
     await screen.findByRole('option', { name: 'The Edition' });
     fireEvent.click(screen.getByRole('button', { name: 'Load edition' }));
     await waitFor(() => expect(a.loadEdition).toHaveBeenCalledWith('ed'));
@@ -137,25 +142,91 @@ describe('SetupPanel', () => {
     expect(a.loadScript).not.toHaveBeenCalled();
   });
 
-  it('shows warnings and assigns, reorders and randomises seats', async () => {
+  it('shows script warnings only', () => {
+    renderPanel();
+    const warnings = screen.getByRole('list', { name: 'Script warnings' });
+    expect(within(warnings).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Deal/ })).toBeNull();
+  });
+});
+
+describe('SetupPanel', () => {
+  const renderPanel = (s: RoomState = state) => {
+    const a = actions();
+    const onResult = vi.fn();
+    const onChooseScript = vi.fn();
+    render(
+      <SetupPanel
+        state={s}
+        actions={a}
+        onResult={onResult}
+        onChooseScript={onChooseScript}
+        loadCatalog={async () => catalog}
+      />,
+    );
+    return { a, onResult, onChooseScript };
+  };
+
+  it('builds the bag from the script characters', async () => {
     const { a, onResult } = renderPanel();
-    const warnings = screen.getByRole('list', { name: 'Setup warnings' });
-    expect(within(warnings).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByLabelText('Edition')).toBeNull();
+    expect(screen.getByTestId('bag-size').textContent).toBe('1 / 2 characters');
+    expect(screen.getByTestId('bag-count-townsfolk').textContent).toBe('1 / 1');
+    // Fabled are not bag characters.
+    expect(screen.queryByRole('button', { name: 'MYTH' })).toBeNull();
 
-    const select = screen.getByLabelText<HTMLSelectElement>('Character for Alice');
-    expect(select.value).toBe('alpha');
-    // Fabled are not seat characters.
-    expect(within(select).queryByRole('option', { name: 'MYTH' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('Character for Bob'), { target: { value: 'gamma' } });
-    await waitFor(() => expect(a.assignRole).toHaveBeenCalledWith('s2', 'gamma'));
+    const alpha = screen.getByRole('button', { name: 'ALPHA' });
+    expect(alpha.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'GAMMA' }));
+    await waitFor(() => expect(a.setBag).toHaveBeenCalledWith(['alpha', 'gamma']));
+    fireEvent.click(alpha);
+    await waitFor(() => expect(a.setBag).toHaveBeenCalledWith([]));
+    fireEvent.click(screen.getByRole('button', { name: 'Add another ALPHA' }));
+    await waitFor(() => expect(a.setBag).toHaveBeenCalledWith(['alpha', 'alpha']));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Move Bob up' }));
-    await waitFor(() => expect(a.reorderSeats).toHaveBeenCalledWith(['s2', 's1']));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Randomise characters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Random bag' }));
     await waitFor(() =>
       expect(onResult).toHaveBeenCalledWith(expect.objectContaining({ ok: false })),
     );
+  });
+
+  it('deals only when the bag matches the players', async () => {
+    const { a } = renderPanel();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Deal again' }).disabled).toBe(
+      true,
+    );
+    cleanup();
+
+    const full = {
+      ...state,
+      setup: {
+        ...state.setup,
+        storyteller: { ...state.setup.storyteller!, bag: ['alpha', 'gamma'] },
+      },
+    };
+    const next = renderPanel(full);
+    fireEvent.click(screen.getByRole('button', { name: 'Deal again' }));
+    await waitFor(() => expect(next.a.dealBag).toHaveBeenCalled());
+    expect(a.dealBag).not.toHaveBeenCalled();
+  });
+
+  it('shows warnings and reorders seats', async () => {
+    const { a } = renderPanel();
+    const warnings = screen.getByRole('list', { name: 'Setup warnings' });
+    expect(within(warnings).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByTestId('seat-role-s1').textContent).toBe('ALPHA');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move Bob up' }));
+    await waitFor(() => expect(a.reorderSeats).toHaveBeenCalledWith(['s2', 's1']));
+  });
+
+  it('asks for a script first', () => {
+    const { onChooseScript } = renderPanel({
+      ...state,
+      setup: { ...state.setup, script: null },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Choose script' }));
+    expect(onChooseScript).toHaveBeenCalled();
   });
 
   it('offers fabled/loric from the script and the catalog', async () => {

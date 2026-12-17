@@ -87,7 +87,12 @@ export interface SetupActions {
   setRoomLibrary: (library: unknown) => Promise<AckResponse>;
   reorderSeats: (seatIds: string[]) => Promise<AckResponse>;
   assignRole: (seatId: string, roleId: AssignRolePayload['roleId']) => Promise<AckResponse>;
-  randomize: () => Promise<AckResponse>;
+  /** The characters in the bag (IDs, duplicates allowed). */
+  setBag: (roleIds: string[]) => Promise<AckResponse>;
+  /** Random bag that matches the setup table. */
+  fillBag: () => Promise<AckResponse>;
+  /** Hand the bag out to the players at random. */
+  dealBag: () => Promise<AckResponse>;
   setTokens: (roleIds: string[]) => Promise<AckResponse>;
   exportScript: (options?: ExportScriptPayload) => Promise<AckResponse<unknown[]>>;
 }
@@ -222,7 +227,9 @@ export function useRoomConnection(
       setRoomLibrary: (library) => emit('setup:setRoomLibrary', { library }),
       reorderSeats: (seatIds) => emit('setup:reorderSeats', { seatIds }),
       assignRole: (seatId, roleId) => emit('setup:assignRole', { seatId, roleId }),
-      randomize: () => emit('setup:randomize'),
+      setBag: (roleIds) => emit('setup:setBag', { roleIds }),
+      fillBag: () => emit('setup:fillBag'),
+      dealBag: () => emit('setup:dealBag'),
       setTokens: (roleIds) => emit('setup:setTokens', { roleIds }),
       exportScript: (options = {}) => emit<unknown[]>('setup:exportScript', options),
     };

@@ -3,6 +3,7 @@ import {
   Headphones,
   Mic,
   MicOff,
+  ScrollText,
   Settings,
   SlidersHorizontal,
   Users,
@@ -23,6 +24,10 @@ export function UsersIcon() {
 
 export function SetupIcon() {
   return <SlidersHorizontal {...props} />;
+}
+
+export function ScriptIcon() {
+  return <ScrollText {...props} />;
 }
 
 export function SettingsIcon() {

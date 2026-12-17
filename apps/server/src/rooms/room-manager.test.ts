@@ -23,7 +23,7 @@ describe('RoomManager', () => {
         seats: [],
         tokens: [],
         distribution: null,
-        storyteller: { scriptWarnings: [], assignmentWarnings: [], roomLibrary: null },
+        storyteller: { scriptWarnings: [], assignmentWarnings: [], roomLibrary: null, bag: [] },
       },
       game: {
         phase: 'setup',

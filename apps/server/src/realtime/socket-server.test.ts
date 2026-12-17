@@ -240,13 +240,16 @@ describe('socket server', () => {
       const playerStates = sockets.map((socket) =>
         nextState(socket, (s) => s.setup.seats.some((seat) => seat.roleId)),
       );
-      expect(await emit(stSocket, 'setup:randomize')).toEqual({ ok: true });
+      expect(await emit(stSocket, 'setup:fillBag')).toEqual({ ok: true });
+      expect(await emit(stSocket, 'setup:dealBag')).toEqual({ ok: true });
       const st = await stAssigned;
       expect(st.setup.seats).toHaveLength(5);
+      expect(st.setup.storyteller?.bag).toHaveLength(5);
       expect(st.setup.storyteller?.assignmentWarnings).toEqual([]);
 
       const states = await Promise.all(playerStates);
       states.forEach((state, i) => {
+        expect(state.setup.storyteller).toBeUndefined();
         const visible = state.setup.seats.filter((seat) => seat.roleId);
         expect(visible).toHaveLength(1);
         expect(visible[0]?.playerId).toBe(sessions[i]!.playerId);

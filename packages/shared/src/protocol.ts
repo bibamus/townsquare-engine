@@ -30,6 +30,9 @@ export const assignRolePayloadSchema = z.object({
 export const setTokensPayloadSchema = z.object({
   roleIds: z.array(z.string().min(1).max(100)).max(50),
 });
+export const setBagPayloadSchema = z.object({
+  roleIds: z.array(z.string().min(1).max(100)).max(50),
+});
 export const exportScriptPayloadSchema = z.object({
   mode: z.enum(['original', 'full']).optional(),
   strict: z.boolean().optional(),
@@ -168,6 +171,7 @@ export type RoomLibraryPayload = z.infer<typeof roomLibraryPayloadSchema>;
 export type ReorderSeatsPayload = z.infer<typeof reorderSeatsPayloadSchema>;
 export type AssignRolePayload = z.infer<typeof assignRolePayloadSchema>;
 export type SetTokensPayload = z.infer<typeof setTokensPayloadSchema>;
+export type SetBagPayload = z.infer<typeof setBagPayloadSchema>;
 export type ExportScriptPayload = z.infer<typeof exportScriptPayloadSchema>;
 
 export type AckResponse<T = undefined> =
@@ -223,8 +227,14 @@ export interface ClientToServerEvents {
   /** Full new seating order (a permutation of the current seat IDs). */
   'setup:reorderSeats': (payload: ReorderSeatsPayload, ack: Ack) => void;
   'setup:assignRole': (payload: AssignRolePayload, ack: Ack) => void;
-  /** Randomly assign characters to all non-traveller seats using the setup table. */
+  /** Randomly fill the bag to match the setup table and deal it out in one step. */
   'setup:randomize': (ack: Ack) => void;
+  /** Characters in the bag (townsfolk, outsiders, minions, demons; duplicates allowed). */
+  'setup:setBag': (payload: SetBagPayload, ack: Ack) => void;
+  /** Replace the bag with a random selection that matches the setup table. */
+  'setup:fillBag': (ack: Ack) => void;
+  /** Hand the bag out to the non-traveller seats in random order (sizes must match). */
+  'setup:dealBag': (ack: Ack) => void;
   /** Fabled / loric tokens in play. */
   'setup:setTokens': (payload: SetTokensPayload, ack: Ack) => void;
   'setup:exportScript': (payload: ExportScriptPayload, ack: Ack<unknown[]>) => void;

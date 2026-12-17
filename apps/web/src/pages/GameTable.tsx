@@ -8,6 +8,7 @@ import {
   CameraIcon,
   HeadphonesIcon,
   MicIcon,
+  ScriptIcon,
   SettingsIcon,
   SetupIcon,
   UsersIcon,
@@ -15,6 +16,7 @@ import {
 import { InfoComposer, InfoInbox } from '../components/InfoPanel.js';
 import { LobbyView } from '../components/LobbyView.js';
 import { MyCharacter, RoleLine, ScriptSheet } from '../components/ScriptSheet.js';
+import { ScriptPanel } from '../components/ScriptPanel.js';
 import { SeatEditor } from '../components/SeatEditor.js';
 import { SeatVoiceControls } from '../components/SeatVoiceControls.js';
 import { SetupPanel, type SetupResult } from '../components/SetupPanel.js';
@@ -72,11 +74,12 @@ export function GameTable({
 
   const [left, setLeft] = useState<string>();
   const [right, setRight] = useState<string>();
-  const [dialog, setDialog] = useState<'players' | 'setup' | 'settings' | undefined>(
-    isStoryteller && game.phase === 'setup' && !setup.script ? 'setup' : undefined,
+  const [dialog, setDialog] = useState<'players' | 'script' | 'setup' | 'settings' | undefined>(
+    isStoryteller && game.phase === 'setup' && !setup.script ? 'script' : undefined,
   );
+  const storytellerSetup = isStoryteller && game.phase === 'setup';
   const openDialog =
-    dialog === 'setup' && (!isStoryteller || game.phase !== 'setup') ? undefined : dialog;
+    (dialog === 'setup' || dialog === 'script') && !storytellerSetup ? undefined : dialog;
   const [selectedSeatId, setSelectedSeatId] = useState<string>();
   const selected = setup.seats.some((s) => s.id === selectedSeatId) ? selectedSeatId : undefined;
   const selectedPlayerId = setup.seats.find((s) => s.id === selected)?.playerId;
@@ -235,9 +238,9 @@ export function GameTable({
           <button
             type="button"
             className="rounded-md bg-indigo-500 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-400"
-            onClick={() => setDialog('setup')}
+            onClick={() => setDialog(setup.script ? 'setup' : 'script')}
           >
-            Open setup
+            {setup.script ? 'Open setup' : 'Choose script'}
           </button>
         )}
       </>
@@ -455,10 +458,15 @@ export function GameTable({
         <IconButton label="Players" onClick={() => setDialog('players')}>
           <UsersIcon />
         </IconButton>
-        {isStoryteller && game.phase === 'setup' && (
-          <IconButton label="Setup" onClick={() => setDialog('setup')}>
-            <SetupIcon />
-          </IconButton>
+        {storytellerSetup && (
+          <>
+            <IconButton label="Script" onClick={() => setDialog('script')}>
+              <ScriptIcon />
+            </IconButton>
+            <IconButton label="Game setup" onClick={() => setDialog('setup')}>
+              <SetupIcon />
+            </IconButton>
+          </>
         )}
       </div>
 
@@ -559,9 +567,19 @@ export function GameTable({
           />
         </Dialog>
       )}
+      {openDialog === 'script' && (
+        <Dialog title="Script" onClose={() => setDialog(undefined)}>
+          <ScriptPanel state={state} actions={connection.setup} onResult={onResult} />
+        </Dialog>
+      )}
       {openDialog === 'setup' && (
-        <Dialog title="Setup" onClose={() => setDialog(undefined)}>
-          <SetupPanel state={state} actions={connection.setup} onResult={onResult} />
+        <Dialog title="Game setup" onClose={() => setDialog(undefined)}>
+          <SetupPanel
+            state={state}
+            actions={connection.setup}
+            onResult={onResult}
+            onChooseScript={() => setDialog('script')}
+          />
         </Dialog>
       )}
     </div>

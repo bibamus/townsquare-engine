@@ -105,6 +105,49 @@ describe('GameSetup', () => {
     expect(code(() => setup.randomize())).toBe('SETUP_FAILED');
   });
 
+  it('deals the storyteller-chosen bag to non-traveller seats at random', () => {
+    const { setup, ids, seatIds } = create(4);
+    expect(code(() => setup.setBag(['t1']))).toBe('SETUP_FAILED');
+    setup.loadScript(['t1', 't2', 'm1', 'd1', 'd2', 'tr', 'fab']);
+    expect(code(() => setup.setBag(['tr']))).toBe('ROLE_NOT_FOUND');
+    expect(code(() => setup.setBag(['fab']))).toBe('ROLE_NOT_FOUND');
+    expect(code(() => setup.setBag(['nope']))).toBe('ROLE_NOT_FOUND');
+
+    setup.assignRole(seatIds()[3]!, 'tr');
+    setup.setBag(['t1', 'm1']);
+    expect(code(() => setup.dealBag())).toBe('SETUP_FAILED');
+
+    setup.setBag(['t1', 'd2', 'd2']);
+    expect(setup.view('st', true).storyteller?.bag).toEqual(['t1', 'd2', 'd2']);
+    expect(setup.view(ids[0]!, false).storyteller).toBeUndefined();
+
+    const deals = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      setup.dealBag();
+      const roles = setup.view('st', true).seats.map((s) => s.roleId);
+      expect(roles[3]).toBe('tr');
+      expect(roles.slice(0, 3).sort()).toEqual(['d2', 'd2', 't1']);
+      deals.add(roles.join());
+    }
+    expect(deals.size).toBeGreaterThan(1);
+    // Each player only sees their own character.
+    expect(setup.view(ids[0]!, false).seats.filter((s) => s.roleId).length).toBe(2);
+
+    // Characters that leave the script leave the bag.
+    setup.loadScript(['t1', 'm1', 'd1']);
+    expect(setup.view('st', true).storyteller?.bag).toEqual(['t1']);
+  });
+
+  it('fills the bag randomly from the setup table', () => {
+    const { setup } = create(5);
+    setup.loadScript(['t1', 't2', 't3', 't4', 'o1', 'm1', 'd1']);
+    setup.fillBag();
+    const bag = setup.view('st', true).storyteller?.bag ?? [];
+    expect(bag).toHaveLength(5);
+    expect(bag).not.toContain('t4');
+    expect(setup.view('st', true).seats.every((s) => !s.roleId)).toBe(true);
+  });
+
   it('fails without a matching table row and skips travellers', () => {
     const { setup, seatIds } = create(4);
     setup.loadScript(['t1', 't2', 't3', 'm1', 'd1', 'tr']);

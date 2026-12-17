@@ -41,6 +41,9 @@ describe('permissions', () => {
       ['setup:loadScript', { script: demoScript }],
       ['setup:assignRole', { seatId, roleId: null }],
       ['setup:randomize'],
+      ['setup:setBag', { roleIds: [] }],
+      ['setup:fillBag'],
+      ['setup:dealBag'],
       ['setup:exportScript', {}],
       ['room:kick', { playerId: table.player('Bob').playerId }],
     ];
@@ -111,6 +114,8 @@ describe('permissions', () => {
     expect(await st.fails('game:start')).toBe('INVALID_PHASE');
     expect(await st.fails('setup:loadScript', { script: demoScript })).toBe('INVALID_PHASE');
     expect(await st.fails('setup:randomize')).toBe('INVALID_PHASE');
+    expect(await st.fails('setup:setBag', { roleIds: [] })).toBe('INVALID_PHASE');
+    expect(await st.fails('setup:dealBag')).toBe('INVALID_PHASE');
     const nominee = table.seat('Bob');
     expect(await table.player('Alice').fails('nomination:create', { nomineeSeatId: nominee })).toBe(
       'INVALID_PHASE',

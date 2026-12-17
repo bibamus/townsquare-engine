@@ -128,6 +128,8 @@ export interface StorytellerSetupView {
   /** E.g. distribution mismatch, disallowed duplicates, unassigned seats. */
   assignmentWarnings: string[];
   roomLibrary: LibraryInfo | null;
+  /** Characters chosen for the bag (IDs, may repeat); dealt out randomly to the players. */
+  bag: string[];
 }
 
 export interface SetupView {

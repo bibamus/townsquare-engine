@@ -81,6 +81,8 @@ export class GameSetup {
   private script: ResolvedScript | undefined;
   private roomLibrary: RoomLibrary | undefined;
   private tokenIds: string[] = [];
+  /** Characters the storyteller put in the bag (may repeat); only the storyteller sees it. */
+  private bag: string[] = [];
   private readonly randomInt: RandomInt;
 
   constructor(private readonly options: GameSetupOptions) {
@@ -185,6 +187,10 @@ export class GameSetup {
       if (seat.roleId && !onScript.has(seat.roleId)) this.setSeatRole(seat, undefined);
     }
     this.tokenIds = this.tokenIds.filter((id) => this.findToken(id));
+    this.bag = this.bag.flatMap((id) => {
+      const role = this.findScriptRole(id);
+      return role && BAG_TEAMS.includes(role.team as BagTeam) ? [role.id] : [];
+    });
     for (const seat of this.seats) {
       seat.reminders = seat.reminders.filter((r) => r.roleId === null || this.findRole(r.roleId));
     }
@@ -218,20 +224,62 @@ export class GameSetup {
     seat.roleId = roleId;
   }
 
-  /** Fills every non-traveller seat from a randomly drawn bag that matches the setup table. */
+  /** Fills the bag randomly to match the setup table and deals it out. */
   randomize(): void {
-    if (!this.script) throw new AppError('SETUP_FAILED', 'Load a script first');
-    const seats = this.seats.filter((s) => this.seatTeam(s) !== 'traveller');
-    const distribution = lookupDistribution(this.options.setupTable, seats.length);
-    if (!distribution) {
-      throw new AppError('SETUP_FAILED', `No setup is defined for ${seats.length} players`);
-    }
+    this.fillBag();
+    this.dealBag();
+  }
 
-    const bag = this.drawBag(distribution);
-    this.shuffle(bag);
-    seats.forEach((seat, index) => {
-      this.setSeatRole(seat, bag[index]?.id);
+  // -------------------------------------------------------------------------
+  // Bag
+  // -------------------------------------------------------------------------
+
+  get bagRoleIds(): readonly string[] {
+    return this.bag;
+  }
+
+  /** The storyteller's choice of characters to hand out (duplicates allowed). */
+  setBag(roleIds: readonly string[]): void {
+    if (!this.script) throw new AppError('SETUP_FAILED', 'Load a script first');
+    this.bag = roleIds.map((id) => {
+      const role = this.findScriptRole(id);
+      if (!role || !BAG_TEAMS.includes(role.team as BagTeam)) {
+        throw new AppError('ROLE_NOT_FOUND', `"${id}" cannot be put in the bag`);
+      }
+      return role.id;
     });
+  }
+
+  /** Replaces the bag with a random selection that matches the setup table. */
+  fillBag(): void {
+    if (!this.script) throw new AppError('SETUP_FAILED', 'Load a script first');
+    const players = this.bagSeats().length;
+    const distribution = lookupDistribution(this.options.setupTable, players);
+    if (!distribution) {
+      throw new AppError('SETUP_FAILED', `No setup is defined for ${players} players`);
+    }
+    this.bag = this.drawBag(distribution).map((r) => r.id);
+  }
+
+  /** Hands the bag out to every non-traveller seat in random order. */
+  dealBag(): void {
+    if (!this.script) throw new AppError('SETUP_FAILED', 'Load a script first');
+    const seats = this.bagSeats();
+    if (seats.length === 0) throw new AppError('SETUP_FAILED', 'Nobody has joined yet');
+    if (this.bag.length !== seats.length) {
+      throw new AppError(
+        'SETUP_FAILED',
+        `The bag holds ${this.bag.length} character(s) but ${seats.length} player(s) need one`,
+      );
+    }
+    const bag = [...this.bag];
+    this.shuffle(bag);
+    seats.forEach((seat, index) => this.setSeatRole(seat, bag[index]));
+  }
+
+  /** Seats that draw from the bag: everyone except travellers. */
+  private bagSeats(): Seat[] {
+    return this.seats.filter((s) => this.seatTeam(s) !== 'traveller');
   }
 
   private drawBag(distribution: TeamDistribution): ResolvedRole[] {
@@ -454,6 +502,7 @@ export class GameSetup {
         scriptWarnings: script?.warnings ?? [],
         assignmentWarnings: this.assignmentWarnings(distribution),
         roomLibrary: this.roomLibrary?.info ?? null,
+        bag: [...this.bag],
       };
     }
     return view;

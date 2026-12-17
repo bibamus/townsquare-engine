@@ -22,7 +22,7 @@ voice chat), nominate, vote, and finish the game.
 | Grimoire | Storyteller-only view: all roles, reminder tokens, drunk/poisoned markers | ✅ |
 | Scripts | Select an edition or upload a custom script JSON | ✅ (JSON upload/URL, **100 % compatible** with botc.app / Script Tool format) |
 | Role data | Official characters built into the app | ✅ via external **role library JSON** config — no role hard-coded |
-| Role distribution | Storyteller assigns/randomises roles, players see only their own | ✅ |
+| Role distribution | Storyteller fills the bag (or a random one), deals it out at random; players see only their own | ✅ |
 | Night phase | Night order sheet, storyteller wakes players & shows info privately | ✅ (basic) |
 | Day phase | Nominations, live clock-hand voting, vote tally, execution | ✅ |
 | Voice chat | Built-in voice (town square + private calls, storyteller channel) | ✅ (audio; camera video added post-MVP) |

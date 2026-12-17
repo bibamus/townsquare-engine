@@ -76,7 +76,7 @@ Supported `special` selections for setup:
 
 | `name`           | Effect                                                         |
 | ---------------- | -------------------------------------------------------------- |
-| `bag-disabled`   | Never drawn when randomising characters                        |
+| `bag-disabled`   | Never drawn for a random bag                                   |
 | `bag-duplicate`  | May be drawn more than once                                    |
 | `good-duplicate` | While in play, any good character may be drawn more than once  |
 | `evil-duplicate` | While in play, any evil character may be drawn more than once  |
@@ -88,7 +88,7 @@ adjusts the assignments and gets a warning that the distribution differs from th
 
 | Source           | Configured by                                     | Rank    |
 | ---------------- | ------------------------------------------------- | ------- |
-| Room library     | Storyteller upload in the setup panel (per room)  | highest |
+| Room library     | Storyteller upload in the script dialog (per room)| highest |
 | Operator library | `ROLE_LIBRARY_DIR` (`*.json`), `ROLE_LIBRARY_URLS` |         |
 | Demo library     | Bundled `config/roles/*.json`                     | lowest  |
 
@@ -116,7 +116,7 @@ official characters by ID, the operator supplies the definitions, for example:
   referenced via `ROLE_LIBRARY_URLS`;
 - scripts with full character definitions (e.g. exported "with full definitions" from a tool
   you have the data in), which need no library at all;
-- a per-room library uploaded by the storyteller in the setup panel.
+- a per-room library uploaded by the storyteller in the script dialog.
 
 Without such data, unknown IDs stay placeholders and can't be put in the bag. Make sure you
 have the rights to the texts and images you host.

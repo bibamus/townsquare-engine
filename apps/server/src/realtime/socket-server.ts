@@ -19,6 +19,7 @@ import {
   sendInfoPayloadSchema,
   setAlignmentPayloadSchema,
   setAlivePayloadSchema,
+  setBagPayloadSchema,
   setGhostVotePayloadSchema,
   setHandPayloadSchema,
   setMultiplierPayloadSchema,
@@ -241,6 +242,17 @@ export function attachSocketServer(
     });
     socket.on('setup:randomize', (ack) => {
       preGameAction(ack, (setup) => setup.randomize());
+    });
+    socket.on('setup:setBag', (payload, ack) => {
+      preGameAction(ack, (setup) =>
+        setup.setBag(parsePayload(setBagPayloadSchema, payload).roleIds),
+      );
+    });
+    socket.on('setup:fillBag', (ack) => {
+      preGameAction(ack, (setup) => setup.fillBag());
+    });
+    socket.on('setup:dealBag', (ack) => {
+      preGameAction(ack, (setup) => setup.dealBag());
     });
     socket.on('setup:setTokens', (payload, ack) => {
       setupAction(ack, (setup) =>
