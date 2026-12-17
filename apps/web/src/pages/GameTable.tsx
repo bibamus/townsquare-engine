@@ -25,6 +25,7 @@ import { VoicePanel } from '../components/VoicePanel.js';
 import { VoiceSettings } from '../components/VoiceSettings.js';
 import { phaseLabel } from '../lib/game.js';
 import { privateCallMenu } from '../lib/privateCallMenu.js';
+import { safeImageUrl } from '../lib/url.js';
 import type { ConnectionStatus, RoomConnection } from '../lib/useRoomConnection.js';
 import { useChanged, useUnread } from '../lib/useUnread.js';
 import type { VoiceController } from '../lib/voice/useVoice.js';
@@ -67,6 +68,7 @@ export function GameTable({
   const ownSeat = setup.seats.find((s) => s.playerId === selfId);
   const ownRole = setup.script?.roles.find((r) => r.id === ownSeat?.roleId);
   const running = game.phase === 'night' || game.phase === 'day';
+  const background = safeImageUrl(setup.script?.meta.background);
 
   const [left, setLeft] = useState<string>();
   const [right, setRight] = useState<string>();
@@ -352,12 +354,21 @@ export function GameTable({
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-slate-950 text-slate-100">
+      {background && (
+        <img
+          src={background}
+          alt=""
+          aria-hidden
+          data-testid="script-background"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-30"
+        />
+      )}
       <div className="absolute inset-0 flex items-center justify-center px-12 py-14">
         <div style={{ width: 'min(100%, calc(100dvh - 7rem))' }}>
           {emptyBoard ? (
             <section
               aria-label="Town square"
-              className="mx-auto flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-full border border-dashed border-slate-700 p-8 text-center"
+              className="mx-auto flex aspect-square w-full flex-col items-center justify-center gap-3 p-8 text-center"
             >
               {emptyBoard}
             </section>

@@ -8,6 +8,7 @@ import {
 } from '@townsquare/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
+import { safeImageUrl } from '../lib/url.js';
 import { MicOff, PhoneCall } from 'lucide-react';
 import { Token } from './Token.js';
 import { VoteOverlay } from './VoteOverlay.js';
@@ -47,6 +48,20 @@ export interface SeatMenuItem {
 }
 
 const MAX_VISIBLE_REMINDERS = 6;
+
+/** The equivalent of `target` (mod 2π) closest to `previous`, so a rotation never takes the long way round. */
+export function nearestAngle(target: number, previous: number): number {
+  const turn = 2 * Math.PI;
+  return target + turn * Math.round((previous - target) / turn);
+}
+
+/** Keeps a rotation continuous across the 0 / 2π boundary for CSS transitions. */
+function useContinuousAngle(target: number | undefined): number {
+  const [angle, setAngle] = useState(target ?? 0);
+  const next = target === undefined ? angle : nearestAngle(target, angle);
+  if (next !== angle) setAngle(next);
+  return next;
+}
 
 /** Width of a seat card in % of the board, so seats grow with the board and shrink with the count. */
 function seatWidth(seats: number): number {
@@ -107,6 +122,8 @@ export function TownSquare({
   const seatAngle = (index: number) => (2 * Math.PI * index) / Math.max(count, 1) - Math.PI / 2;
   const showVote = game.phase === 'day' && nomination !== undefined;
   const pointerIndex = pointer ? setup.seats.findIndex((s) => s.id === pointer) : -1;
+  const handAngle = useContinuousAngle(pointerIndex >= 0 ? seatAngle(pointerIndex) : undefined);
+  const logo = safeImageUrl(setup.script?.meta.logo);
   const [menuSeatId, setMenuSeatId] = useState<string>();
   useEffect(() => {
     if (!menuSeatId) return;
@@ -118,7 +135,7 @@ export function TownSquare({
   return (
     <section aria-label="Town square" className="w-full">
       <div
-        className={`@container relative mx-auto aspect-square w-full ${fill ? '' : 'max-w-[40rem]'} rounded-full border border-slate-800 bg-slate-900/40`}
+        className={`@container relative mx-auto aspect-square w-full ${fill ? '' : 'max-w-[40rem]'}`}
       >
         {showVote && pointerIndex >= 0 && (
           <div
@@ -127,7 +144,7 @@ export function TownSquare({
             className="absolute left-1/2 top-1/2 h-1 origin-left -translate-y-1/2 rounded-full bg-gradient-to-r from-amber-300/10 to-amber-300/80 motion-safe:transition-transform motion-safe:duration-500"
             style={{
               width: `${layout.inner - layout.token - 2}%`,
-              transform: `rotate(${seatAngle(pointerIndex)}rad)`,
+              transform: `rotate(${handAngle}rad)`,
             }}
           />
         )}
@@ -151,7 +168,15 @@ export function TownSquare({
               onResult={onResult}
             />
           )}
-          {setup.script && !showVote && (
+          {setup.script && !showVote && logo && (
+            <img
+              src={logo}
+              alt={setup.script.meta.hideTitle ? (setup.script.meta.name ?? '') : ''}
+              className="max-w-[40%] object-contain"
+              style={{ maxHeight: '25cqw' }}
+            />
+          )}
+          {setup.script && !showVote && !(logo && setup.script.meta.hideTitle) && (
             <p className="max-w-[50%] truncate font-semibold text-slate-200">
               {setup.script.meta.name}
             </p>

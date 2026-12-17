@@ -6,7 +6,7 @@ import { gameView, voiceView } from '../test/fixtures.js';
 import { RichText } from './RichText.js';
 import { SeatEditor } from './SeatEditor.js';
 import { Token } from './Token.js';
-import { TownSquare } from './TownSquare.js';
+import { nearestAngle, TownSquare } from './TownSquare.js';
 
 afterEach(cleanup);
 
@@ -101,6 +101,34 @@ describe('TownSquare', () => {
     expect(screen.getByTitle('BETA: Beta global')).toBeTruthy();
     fireEvent.click(alice);
     expect(onSelect).toHaveBeenCalledWith('s1');
+  });
+
+  it('shows the script logo, hiding the title if asked', () => {
+    const state = makeState();
+    state.setup.script!.meta = {
+      id: '_meta',
+      name: 'Test Script',
+      logo: 'https://example.com/logo.png',
+      hideTitle: true,
+    };
+    const { rerender } = render(<TownSquare state={state} selfId="st" />);
+    expect(screen.getByRole('img', { name: 'Test Script' }).getAttribute('src')).toBe(
+      'https://example.com/logo.png',
+    );
+    expect(screen.queryByText('Test Script')).toBeNull();
+
+    state.setup.script!.meta = { ...state.setup.script!.meta, hideTitle: false };
+    rerender(<TownSquare state={{ ...state }} selfId="st" />);
+    expect(screen.getByText('Test Script')).toBeTruthy();
+  });
+
+  it('moves the clock hand forward across the top seat', () => {
+    const step = (2 * Math.PI) / 5;
+    const last = 4 * step - Math.PI / 2;
+    const first = -Math.PI / 2;
+    expect(nearestAngle(first, last)).toBeCloseTo(last + step);
+    expect(nearestAngle(first + step, last + step)).toBeCloseTo(last + 2 * step);
+    expect(nearestAngle(last, first)).toBeCloseTo(first - step);
   });
 
   it('is read-only for players', () => {
