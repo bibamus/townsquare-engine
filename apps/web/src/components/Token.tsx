@@ -23,6 +23,8 @@ const SIZES = {
   sm: 'h-10 w-10 text-xs',
   md: 'h-16 w-16 text-sm',
   lg: 'h-24 w-24 text-base',
+  /** Fills its container; the container sets the font size. */
+  fill: 'h-full w-full',
 };
 
 export type TokenSize = keyof typeof SIZES;
@@ -31,6 +33,12 @@ function initials(name: string): string {
   const words = name.split(/\s+/).filter(Boolean);
   const letters = words.length > 1 ? words.slice(0, 2).map((w) => w[0]) : [...name.slice(0, 2)];
   return letters.join('').toUpperCase();
+}
+
+/** Font size (in em of the token) that fits the longest word of a name across the token. */
+function nameScale(name: string): number {
+  const longest = Math.max(...name.split(/\s+/).map((w) => w.length));
+  return Math.min(0.6, 5.2 / longest);
 }
 
 /**
@@ -42,11 +50,14 @@ export function Token({
   alignment,
   size = 'md',
   dead = false,
+  showName = false,
 }: {
   role: Pick<Role, 'name' | 'team' | 'image'> | undefined;
   alignment?: Alignment;
   size?: TokenSize;
   dead?: boolean;
+  /** Print the character name on the token, like a physical token. */
+  showName?: boolean;
 }) {
   const image = role ? tokenImage(role, alignment) : undefined;
   const [failed, setFailed] = useState<string>();
@@ -77,10 +88,22 @@ export function Token({
           className="h-full w-full object-cover"
           onError={() => setFailed(image)}
         />
+      ) : role && showName ? (
+        <span
+          className="px-[10%] text-center leading-none tracking-tight"
+          style={{ fontSize: `${nameScale(role.name)}em` }}
+        >
+          {role.name}
+        </span>
       ) : role ? (
         initials(role.name)
       ) : (
         '?'
+      )}
+      {showImage && showName && role && (
+        <span className="absolute bottom-[8%] max-w-[80%] truncate rounded bg-slate-950/70 px-1 text-[0.45em] leading-tight">
+          {role.name}
+        </span>
       )}
       {flipped && size !== 'xs' && (
         <span

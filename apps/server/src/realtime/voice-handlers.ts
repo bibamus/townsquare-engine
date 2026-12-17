@@ -3,6 +3,7 @@ import {
   voiceInviteIdPayloadSchema,
   voiceInvitePayloadSchema,
   voiceMovePayloadSchema,
+  voiceJoinCallPayloadSchema,
   voiceMuteAllPayloadSchema,
   voiceProducePayloadSchema,
   voiceReadyPayloadSchema,
@@ -274,6 +275,11 @@ export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
     channelAction(ack, (voice) => voice.returnToSquare(playerId));
   });
 
+  socket.on('voice:joinCall', (payload, ack) => {
+    storytellerAction(ack, (voice) =>
+      voice.joinCall(parsePayload(voiceJoinCallPayloadSchema, payload).channelId),
+    );
+  });
   socket.on('voice:talk', (payload, ack) => {
     storytellerAction(ack, (voice) =>
       voice.talk(parsePayload(voiceTalkPayloadSchema, payload).playerIds),

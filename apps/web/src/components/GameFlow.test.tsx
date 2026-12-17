@@ -301,6 +301,19 @@ describe('Seat menu', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('opens the menu from the video above a seat as well', () => {
+    render(
+      <TownSquare
+        state={day()}
+        selfId="c"
+        seatVideo={(id) => <span>Video {id}</span>}
+        seatMenu={() => [{ label: 'Request private call', onClick: vi.fn() }]}
+      />,
+    );
+    fireEvent.click(screen.getByText('Video b'));
+    expect(screen.getByRole('menu', { name: 'Actions for Bob' })).toBeTruthy();
+  });
 });
 
 describe('InfoComposer and InfoInbox', () => {

@@ -36,9 +36,8 @@ describe('privateCallMenu', () => {
     await vi.waitFor(() => expect(onResult).toHaveBeenCalledWith({ ok: true }));
   });
 
-  it('offers nothing on your own seat or for the storyteller', () => {
+  it('offers nothing on your own seat', () => {
     expect(privateCallMenu(state(), 'a', 'a', voice(), vi.fn())).toEqual([]);
-    expect(privateCallMenu(state(), 'st', 'a', voice(), vi.fn())).toEqual([]);
     expect(
       labels(privateCallMenu(state({ available: false }), 'a', 'b', voice(), vi.fn())),
     ).toEqual(['(Voice is not available)']);
@@ -111,5 +110,22 @@ describe('privateCallMenu', () => {
         }),
       ),
     ).toEqual(['(In a private call with Bob)']);
+  });
+
+  it('allows calls with the storyteller at night and when private calls are off', () => {
+    const menu = (s: RoomState, self: string, other: string) =>
+      labels(privateCallMenu(s, self, other, voice(), vi.fn()));
+    for (const s of [state({}, 'night'), state({ privateCallsAllowed: false })]) {
+      expect(menu(s, 'st', 'a')).toEqual(['Request private call']);
+      expect(menu(s, 'a', 'st')).toEqual(['Request private call']);
+      expect(menu(s, 'a', 'b')).not.toEqual(['Request private call']);
+    }
+    const talking = state({
+      channels: [
+        { id: 'square', kind: 'square', memberIds: ['b'] },
+        { id: 'storyteller', kind: 'storyteller', memberIds: ['st', 'a'] },
+      ],
+    });
+    expect(menu(talking, 'st', 'b')).toEqual(['(End your private talk first)']);
   });
 });

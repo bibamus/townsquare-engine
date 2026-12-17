@@ -46,6 +46,7 @@ export interface VoiceActions {
   respondInvite: (inviteId: string, accept: boolean) => Promise<AckResponse>;
   cancelInvite: (inviteId: string) => Promise<AckResponse>;
   returnToSquare: () => Promise<AckResponse>;
+  joinCall: (channelId: string) => Promise<AckResponse>;
   talk: (playerIds: string[]) => Promise<AckResponse>;
   move: (playerId: string, channelId: string) => Promise<AckResponse>;
   setMuted: (playerId: string, muted: boolean) => Promise<AckResponse>;
@@ -273,6 +274,7 @@ export function useRoomConnection(
       respondInvite: (inviteId, accept) => emit('voice:respondInvite', { inviteId, accept }),
       cancelInvite: (inviteId) => emit('voice:cancelInvite', { inviteId }),
       returnToSquare: () => emit('voice:returnToSquare'),
+      joinCall: (channelId) => emit('voice:joinCall', { channelId }),
       talk: (playerIds) => emit('voice:talk', { playerIds }),
       move: (playerId, channelId) => emit('voice:move', { playerId, channelId }),
       setMuted: (playerId, muted) => emit('voice:setMuted', { playerId, muted }),

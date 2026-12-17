@@ -1,19 +1,28 @@
 import { useState, type ReactNode } from 'react';
 import { SQUARE_CHANNEL_ID, type RoomState, type SeatView } from '@townsquare/shared';
+import { ActionMenu } from '../components/ActionMenu.js';
 import { ChatPanel, chatCounts } from '../components/ChatPanel.js';
 import { DayPanel } from '../components/DayPanel.js';
 import { GamePanel, NightOrderPanel } from '../components/GamePanel.js';
-import { CameraIcon, HeadphonesIcon, MicIcon, SetupIcon, UsersIcon } from '../components/icons.js';
+import {
+  CameraIcon,
+  HeadphonesIcon,
+  MicIcon,
+  SettingsIcon,
+  SetupIcon,
+  UsersIcon,
+} from '../components/icons.js';
 import { InfoComposer, InfoInbox } from '../components/InfoPanel.js';
 import { LobbyView } from '../components/LobbyView.js';
 import { MyCharacter, RoleLine, ScriptSheet } from '../components/ScriptSheet.js';
 import { SeatEditor } from '../components/SeatEditor.js';
+import { SeatVoiceControls } from '../components/SeatVoiceControls.js';
 import { SetupPanel, type SetupResult } from '../components/SetupPanel.js';
-import { Token } from '../components/Token.js';
 import { TownSquare } from '../components/TownSquare.js';
 import { Dialog, IconButton, SideRail, type RailItem } from '../components/ui.js';
 import { VideoTile } from '../components/VideoTile.js';
 import { VoicePanel } from '../components/VoicePanel.js';
+import { VoiceSettings } from '../components/VoiceSettings.js';
 import { phaseLabel } from '../lib/game.js';
 import { privateCallMenu } from '../lib/privateCallMenu.js';
 import type { ConnectionStatus, RoomConnection } from '../lib/useRoomConnection.js';
@@ -57,18 +66,18 @@ export function GameTable({
   const isStoryteller = state.storytellerId === selfId;
   const ownSeat = setup.seats.find((s) => s.playerId === selfId);
   const ownRole = setup.script?.roles.find((r) => r.id === ownSeat?.roleId);
-  const selfName = state.participants.find((p) => p.id === selfId)?.name ?? '';
   const running = game.phase === 'night' || game.phase === 'day';
 
   const [left, setLeft] = useState<string>();
   const [right, setRight] = useState<string>();
-  const [dialog, setDialog] = useState<'players' | 'setup' | undefined>(
+  const [dialog, setDialog] = useState<'players' | 'setup' | 'settings' | undefined>(
     isStoryteller && game.phase === 'setup' && !setup.script ? 'setup' : undefined,
   );
   const openDialog =
     dialog === 'setup' && (!isStoryteller || game.phase !== 'setup') ? undefined : dialog;
   const [selectedSeatId, setSelectedSeatId] = useState<string>();
   const selected = setup.seats.some((s) => s.id === selectedSeatId) ? selectedSeatId : undefined;
+  const selectedPlayerId = setup.seats.find((s) => s.id === selected)?.playerId;
 
   const chat = chatCounts(connection.chat, selfId);
   const unreadWhispers = useUnread(chat.whispers, left === 'chat');
@@ -189,14 +198,26 @@ export function GameTable({
       id: 'grimoire',
       label: 'Grimoire',
       content: selected ? (
-        <SeatEditor
-          state={state}
-          seatId={selected}
-          actions={{ grimoire: connection.grimoire, assignRole: connection.setup.assignRole }}
-          onResult={onResult}
-        />
+        <>
+          <SeatEditor
+            state={state}
+            seatId={selected}
+            actions={{ grimoire: connection.grimoire, assignRole: connection.setup.assignRole }}
+            onResult={onResult}
+          />
+          {selectedPlayerId && (
+            <SeatVoiceControls
+              state={state}
+              selfId={selfId}
+              playerId={selectedPlayerId}
+              actions={connection.voice}
+            />
+          )}
+        </>
       ) : (
-        <p className={hintClass}>Select a seat in the town square to edit its grimoire.</p>
+        <p className={hintClass}>
+          Select a seat in the town square to edit its grimoire and voice.
+        </p>
       ),
     });
   }
@@ -240,14 +261,20 @@ export function GameTable({
   const inPrivate = ownChannel !== undefined && ownChannel.id !== SQUARE_CHANNEL_ID;
   const seatMenu = (seat: SeatView) =>
     privateCallMenu(state, selfId, seat.playerId, connection.voice, onResult);
+  // The storyteller has no seat; players reach them through their tile in the top left corner.
+  const storytellerMenu = isStoryteller
+    ? []
+    : privateCallMenu(state, selfId, state.storytellerId, connection.voice, onResult);
 
   // People without a camera get a placeholder of the same size, so the layout never shifts.
+  // Seat tiles fill the width of their seat card; the storyteller's tile has a fixed size.
   const tileClass = 'aspect-square w-36 rounded-lg border border-slate-700';
-  const placeholder = (label: string): ReactNode => (
+  const seatTileClass = 'block aspect-square w-full';
+  const placeholder = (label: string, className = tileClass): ReactNode => (
     <div
       role="img"
       aria-label={label}
-      className={`${tileClass} flex items-center justify-center bg-slate-900/80 text-slate-600`}
+      className={`${className} flex items-center justify-center bg-slate-900/80 text-slate-600`}
     >
       <CameraIcon off />
     </div>
@@ -259,10 +286,10 @@ export function GameTable({
           track={voice.state.localVideo}
           label="Your camera"
           mirrored
-          className={tileClass}
+          className={seatTileClass}
         />
       ) : (
-        placeholder('Your camera is off')
+        placeholder('Your camera is off', seatTileClass)
       );
     }
     const video = videoOf.get(playerId);
@@ -273,10 +300,10 @@ export function GameTable({
         consumerId={video.consumerId}
         onReport={voice.reportTile}
         label={`Camera of ${name}`}
-        className={tileClass}
+        className={seatTileClass}
       />
     ) : (
-      placeholder(`No camera from ${name}`)
+      placeholder(`No camera from ${name}`, seatTileClass)
     );
   };
   // Larger tiles for whoever has no seat (e.g. the storyteller) and, in a private call or with the
@@ -309,6 +336,18 @@ export function GameTable({
     />
   ) : (
     placeholder('No camera from the storyteller')
+  );
+
+  const storytellerName = names.get(state.storytellerId) ?? 'Storyteller';
+  // The storyteller has no seat: their camera and name sit in the top left corner instead.
+  const storytellerSpot = (
+    <div className="flex flex-col items-center gap-0.5 p-1">
+      {storytellerTile}
+      <span className="max-w-36 truncate rounded px-1 text-xs text-slate-200">
+        {isStoryteller ? `${storytellerName} (you)` : storytellerName}
+      </span>
+      <span className="text-[0.65rem] text-slate-400">Storyteller</span>
+    </div>
   );
 
   return (
@@ -347,32 +386,15 @@ export function GameTable({
         </div>
       </div>
 
-      <div className="absolute left-3 top-3 z-30 flex flex-col items-start gap-2">
-        {storytellerTile}
-        <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/90 py-1.5 pl-1.5 pr-4">
-          {isStoryteller ? (
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-500/30 text-sm font-bold text-indigo-100">
-              ST
-            </span>
-          ) : (
-            <Token
-              role={ownRole}
-              alignment={ownSeat?.alignment}
-              size="sm"
-              dead={ownSeat?.alive === false}
-            />
-          )}
-          <div className="leading-tight">
-            <p className="font-semibold">{selfName}</p>
-            <p className="text-xs text-slate-400">
-              {isStoryteller
-                ? 'Storyteller'
-                : (ownRole?.name ?? (ownSeat ? 'Unknown character' : 'Not seated'))}
-            </p>
-          </div>
-        </div>
+      <div className="absolute left-3 top-3 z-30">
+        {isStoryteller ? (
+          storytellerSpot
+        ) : (
+          <ActionMenu label={`Actions for ${storytellerName}`} items={storytellerMenu}>
+            {storytellerSpot}
+          </ActionMenu>
+        )}
       </div>
-
       <div
         className="absolute right-3 top-3 z-30 flex items-center gap-2"
         role="toolbar"
@@ -410,6 +432,11 @@ export function GameTable({
             onClick={() => (voice.state.cameraOn ? voice.stopCamera() : voice.startCamera())}
           >
             <CameraIcon off={!voice.state.cameraOn} />
+          </IconButton>
+        )}
+        {state.voice.available && (
+          <IconButton label="Settings" onClick={() => setDialog('settings')}>
+            <SettingsIcon />
           </IconButton>
         )}
         <IconButton label="Players" onClick={() => setDialog('players')}>
@@ -508,6 +535,14 @@ export function GameTable({
             onKick={onKick}
             volumes={voice.state.status === 'connected' ? voice.state.volumes : undefined}
             onVolume={voice.setVolume}
+          />
+        </Dialog>
+      )}
+      {openDialog === 'settings' && (
+        <Dialog title="Settings" onClose={() => setDialog(undefined)}>
+          <VoiceSettings
+            controller={voice}
+            videoAllowed={state.voice.videoAvailable && state.voice.videoAllowed}
           />
         </Dialog>
       )}

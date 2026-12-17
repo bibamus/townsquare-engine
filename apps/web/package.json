@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@townsquare/shared": "workspace:*",
+    "lucide-react": "^1.93.0",
     "mediasoup-client": "^3.27.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

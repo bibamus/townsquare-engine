@@ -166,6 +166,29 @@ describe('voice chat', () => {
     expect(await alice.fails('voice:invite', { playerIds: [bob.playerId] })).toBe('NOT_ALLOWED');
   });
 
+  it('lets the storyteller join, invite and be invited to private calls', async () => {
+    const table = await voiceTable();
+    const [alice, bob, carol] = [table.player('Alice'), table.player('Bob'), table.player('Carol')];
+    await alice.ok('voice:invite', { playerIds: [bob.playerId] });
+    const invite = (await bob.waitFor((s) => s.voice.invites.length === 1)).voice.invites[0]!;
+    await bob.ok('voice:respondInvite', { inviteId: invite.id, accept: true });
+    const call = (await table.st.waitFor((s) => s.voice.channels.length === 2)).voice.channels[1]!;
+
+    await table.st.ok('voice:joinCall', { channelId: call.id });
+    await expectHearing(table.st, ids(alice, bob));
+    await expectHearing(alice, ids(bob, table.st));
+    await table.st.ok('voice:returnToSquare');
+    await expectHearing(alice, ids(bob));
+
+    // Private calls are off, but not for calls with the storyteller.
+    await table.st.ok('voice:setPrivateCallsAllowed', { allowed: false });
+    await carol.ok('voice:invite', { playerIds: [table.st.playerId] });
+    const request = (await table.st.waitFor((s) => s.voice.invites.length === 1)).voice.invites[0]!;
+    await table.st.ok('voice:respondInvite', { inviteId: request.id, accept: true });
+    await expectHearing(carol, ids(table.st));
+    await expectHearing(table.st, ids(carol));
+  });
+
   it('rejects storyteller voice actions from players and media actions before joining', async () => {
     const table = await Table.create(ctx.server, NAMES);
     const [alice, bob] = [table.player('Alice'), table.player('Bob')];
@@ -179,7 +202,7 @@ describe('voice chat', () => {
     expect(
       await alice.fails('voice:move', { playerId: bob.playerId, channelId: 'storyteller' }),
     ).toBe('FORBIDDEN');
-    expect(await table.st.fails('voice:invite', { playerIds: [bob.playerId] })).toBe('NOT_ALLOWED');
+    expect(await alice.fails('voice:joinCall', { channelId: 'call-1' })).toBe('FORBIDDEN');
 
     expect(await alice.fails('voice:produce', { rtpParameters: fakeRtpParameters() })).toBe(
       'NOT_ALLOWED',

@@ -14,7 +14,11 @@ const role = (id: string, team: ResolvedRole['team'], extra: Partial<ResolvedRol
   ({ id, name: id.toUpperCase(), team, ability: '', source: 'demo', ...extra }) as ResolvedRole;
 
 const roles = [
-  role('alpha', 'townsfolk', { reminders: ['Alpha mark'], image: ['a.png', 'a-evil.png'] }),
+  role('alpha', 'townsfolk', {
+    ability: 'Alpha ability.',
+    reminders: ['Alpha mark'],
+    image: ['a.png', 'a-evil.png'],
+  }),
   role('beta', 'minion', { remindersGlobal: ['Beta global'] }),
   role('wanderer', 'traveller', { reminders: ['Seen'] }),
 ];
@@ -88,8 +92,11 @@ describe('TownSquare', () => {
     const onSelect = vi.fn();
     render(<TownSquare state={makeState()} selfId="st" onSelectSeat={onSelect} />);
     expect(screen.getByTestId('alive-count').textContent).toBe('1 / 2 alive');
-    const alice = screen.getByRole('button', { name: 'Alice, ALPHA' });
-    expect(within(alice).getByLabelText('Drunk')).toBeTruthy();
+    const alice = screen.getByRole('button', { name: 'Alice, ALPHA, drunk' });
+    expect(within(screen.getByTestId('token-s1')).getByTitle('Drunk')).toBeTruthy();
+    expect(within(screen.getByTestId('token-s1')).getByTestId('ability-card').textContent).toBe(
+      'Alpha ability.',
+    );
     expect(screen.getByRole('button', { name: 'Bob, dead, ghost vote' })).toBeTruthy();
     expect(screen.getByTitle('BETA: Beta global')).toBeTruthy();
     fireEvent.click(alice);
@@ -115,7 +122,7 @@ describe('TownSquare', () => {
     } satisfies RoomState;
     render(<TownSquare state={state} selfId="b" speakingIds={['a']} />);
     expect(
-      screen.getByRole('group', { name: 'Alice, ALPHA, speaking, talking privately' }),
+      screen.getByRole('group', { name: 'Alice, ALPHA, drunk, speaking, talking privately' }),
     ).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Bob, dead, ghost vote, muted' })).toBeTruthy();
   });

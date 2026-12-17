@@ -132,6 +132,7 @@ export const voiceRespondInvitePayloadSchema = z.object({
 export const voiceInviteIdPayloadSchema = z.object({ inviteId: idSchema });
 export const voiceTalkPayloadSchema = z.object({ playerIds: z.array(idSchema).max(50) });
 export const voiceMovePayloadSchema = z.object({ playerId: idSchema, channelId: idSchema });
+export const voiceJoinCallPayloadSchema = z.object({ channelId: idSchema });
 export const voiceSetMutedPayloadSchema = z.object({ playerId: idSchema, muted: z.boolean() });
 export const voiceMuteAllPayloadSchema = z.object({ muted: z.boolean() });
 export const voiceSetPrivateCallsAllowedPayloadSchema = z.object({ allowed: z.boolean() });
@@ -294,8 +295,8 @@ export interface ClientToServerEvents {
   ) => void;
   'voice:leave': (ack: Ack) => void;
 
-  // Voice channels — players.
-  /** Invite players to a private call (into the own call, if in one). */
+  // Voice channels — players and the storyteller.
+  /** Invite participants to a private call (into the own call, if in one). */
   'voice:invite': (payload: VoiceInvitePayload, ack: Ack) => void;
   'voice:respondInvite': (payload: VoiceRespondInvitePayload, ack: Ack) => void;
   'voice:cancelInvite': (payload: { inviteId: string }, ack: Ack) => void;
@@ -303,6 +304,8 @@ export interface ClientToServerEvents {
   'voice:returnToSquare': (ack: Ack) => void;
 
   // Voice channels — storyteller only.
+  /** Join an open private call without an invite. */
+  'voice:joinCall': (payload: { channelId: string }, ack: Ack) => void;
   /** Talk privately to these players (replaces the group; `[]` returns to the square). */
   'voice:talk': (payload: VoiceTalkPayload, ack: Ack) => void;
   /** Move a player to the square, the storyteller channel or an existing private call. */

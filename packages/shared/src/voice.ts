@@ -5,7 +5,7 @@ export const STORYTELLER_CHANNEL_ID = 'storyteller';
 /** Private call channel IDs start with this prefix. */
 export const PRIVATE_CALL_CHANNEL_PREFIX = 'call-';
 
-/** `call`: a private call between players (text messages to one person are whispers). */
+/** `call`: a private call (players and possibly the storyteller; text messages to one person are whispers). */
 export type VoiceChannelKind = 'square' | 'storyteller' | 'call';
 
 export function voiceChannelKind(channelId: string): VoiceChannelKind {

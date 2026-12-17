@@ -235,7 +235,7 @@ using short-lived credentials issued by the server (TURN REST API / shared secre
 | Language | **TypeScript** everywhere | Shared types for game state & messages |
 | Monorepo | **pnpm workspaces** (`apps/web`, `apps/server`, `packages/shared`) | Shared code, one build |
 | Frontend | **React + Vite** (alt: SvelteKit) | Fast dev, large ecosystem |
-| Styling | Tailwind CSS | Quick UI iteration |
+| Styling | Tailwind CSS; icons from **Lucide** (`lucide-react`, ISC) | Quick UI iteration |
 | Real-time | **Socket.IO** (alt: plain `ws`) | Reconnect & rooms built in, self-hostable |
 | Server | Node.js + **Fastify** | Lightweight HTTP + WS |
 | Validation | **Zod** schemas in `packages/shared` (messages) + **Ajv** (scripts, role libraries); Ajv test against the fetched official `script-schema.json` | Exact compatibility with botc.app's schema |

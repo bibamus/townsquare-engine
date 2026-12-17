@@ -8,7 +8,8 @@ import {
 } from '@townsquare/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
-import { Token, type TokenSize } from './Token.js';
+import { MicOff, PhoneCall } from 'lucide-react';
+import { Token } from './Token.js';
 import { VoteOverlay } from './VoteOverlay.js';
 
 /** Characters on the script plus fabled / loric in play, by ID. */
@@ -45,12 +46,36 @@ export interface SeatMenuItem {
   disabled?: boolean;
 }
 
-const SEAT_RADIUS = 40;
 const MAX_VISIBLE_REMINDERS = 6;
 
-function tokenSize(seats: number): TokenSize {
-  if (seats > 15) return 'sm';
-  return 'md';
+/** Width of a seat card in % of the board, so seats grow with the board and shrink with the count. */
+function seatWidth(seats: number): number {
+  if (seats <= 7) return 16;
+  if (seats <= 10) return 15;
+  if (seats <= 12) return 14;
+  if (seats <= 15) return 12;
+  if (seats <= 18) return 10.5;
+  return 9;
+}
+
+/** Board-relative geometry (in %) shared by the seats, their reminders and the clock hand. */
+interface SeatLayout {
+  /** Card width. */
+  width: number;
+  /** Distance of the card centres from the board centre. */
+  radius: number;
+  /** Distance of the inner edge of the cards from the board centre. */
+  inner: number;
+  /** Character token diameter; tokens sit between the cards and the board centre. */
+  token: number;
+}
+
+function seatLayout(seats: number): SeatLayout {
+  const width = seatWidth(seats);
+  // A card is about 1.4 times as high as it is wide; keep the outermost ones on the board.
+  const halfHeight = width * 0.7;
+  const radius = Math.min(40, 49 - halfHeight);
+  return { width, radius, inner: radius - halfHeight, token: width * 0.65 };
 }
 
 /** Players around a circle with their (visible) tokens, life state and reminders. */
@@ -73,7 +98,7 @@ export function TownSquare({
   const names = new Map(state.participants.map((p) => [p.id, p.name]));
   const count = setup.seats.length;
   const alive = setup.seats.filter((s) => s.alive).length;
-  const size = tokenSize(count);
+  const layout = seatLayout(count);
   const speaking = new Set(speakingIds);
   const voiceMuted = new Set(state.voice.mutedIds);
   const away = new Set(
@@ -93,7 +118,7 @@ export function TownSquare({
   return (
     <section aria-label="Town square" className="w-full">
       <div
-        className={`relative mx-auto aspect-square w-full ${fill ? '' : 'max-w-[40rem]'} rounded-full border border-slate-800 bg-slate-900/40`}
+        className={`@container relative mx-auto aspect-square w-full ${fill ? '' : 'max-w-[40rem]'} rounded-full border border-slate-800 bg-slate-900/40`}
       >
         {showVote && pointerIndex >= 0 && (
           <div
@@ -101,7 +126,7 @@ export function TownSquare({
             aria-hidden
             className="absolute left-1/2 top-1/2 h-1 origin-left -translate-y-1/2 rounded-full bg-gradient-to-r from-amber-300/10 to-amber-300/80 motion-safe:transition-transform motion-safe:duration-500"
             style={{
-              width: `${SEAT_RADIUS - 6}%`,
+              width: `${layout.inner - layout.token - 2}%`,
               transform: `rotate(${seatAngle(pointerIndex)}rad)`,
             }}
           />
@@ -167,7 +192,7 @@ export function TownSquare({
                 }
                 roles={roles}
                 angle={angle}
-                size={size}
+                layout={layout}
                 isSelf={seat.playerId === selfId}
                 selected={seat.id === selectedSeatId}
                 voice={{
@@ -213,7 +238,7 @@ function Seat({
   vote,
   roles,
   angle,
-  size,
+  layout,
   isSelf,
   selected,
   voice,
@@ -231,7 +256,7 @@ function Seat({
   vote: SeatVote | undefined;
   roles: Map<string, ResolvedRole>;
   angle: number;
-  size: TokenSize;
+  layout: SeatLayout;
   isSelf: boolean;
   selected: boolean;
   voice: SeatVoice;
@@ -252,6 +277,8 @@ function Seat({
     revealedRole && role && `thought to be ${role.name}`,
     seat.alive ? undefined : 'dead',
     !seat.alive && !seat.ghostVoteUsed && 'ghost vote',
+    seat.drunk && 'drunk',
+    seat.poisoned && 'poisoned',
     vote?.nominee && 'nominated',
     vote?.raised && 'hand raised',
     voice.speaking && 'speaking',
@@ -261,76 +288,126 @@ function Seat({
     .filter(Boolean)
     .join(', ');
 
-  const content = (
-    <>
-      <span className="relative">
-        <span
-          className={`block rounded-full ${vote?.pointer ? 'ring-4 ring-amber-300' : vote?.nominee ? 'ring-2 ring-red-400' : voice.speaking ? 'ring-4 ring-emerald-400' : ''}`}
-          data-speaking={voice.speaking || undefined}
-        >
-          <Token role={shown} alignment={seat.alignment} size={size} dead={!seat.alive} />
-        </span>
-        {vote?.raised && (
-          <span className="absolute -left-2 -top-2 text-lg" title="Hand raised" aria-hidden>
-            ✋
-          </span>
-        )}
-        {(voice.muted || voice.away) && (
-          <span className="absolute -right-2 bottom-3 flex flex-col gap-0.5 text-xs" aria-hidden>
-            {voice.muted && <span title="Muted">??</span>}
-            {voice.away && <span title="Talking privately">??</span>}
-          </span>
-        )}
-        {!seat.alive && !seat.ghostVoteUsed && (
-          <span className="absolute -bottom-1 -left-2" title="Ghost vote available" aria-hidden>
-            <Marker title="Ghost vote" className="bg-slate-500" letter="V" />
-          </span>
-        )}
-        {!seat.alive && (
-          <span className="absolute -right-1 -top-1 rounded-full bg-slate-950 px-1 text-xs text-slate-300">
-            †
-          </span>
-        )}
-        {(seat.drunk || seat.poisoned) && (
-          <span className="absolute -bottom-1 -right-2 flex gap-0.5">
-            {seat.drunk && <Marker title="Drunk" className="bg-amber-500" letter="D" />}
-            {seat.poisoned && <Marker title="Poisoned" className="bg-emerald-600" letter="P" />}
-          </span>
-        )}
-      </span>
-      <span
-        className={`max-w-24 truncate rounded px-1 text-xs ${isSelf ? 'bg-indigo-500/30 text-indigo-100' : 'text-slate-200'} ${seat.alive ? '' : 'line-through decoration-slate-500'}`}
-      >
-        {name}
-      </span>
-      {shown && (
-        <span className="max-w-24 truncate text-[0.65rem] text-slate-400">
-          {shown.name}
-          {revealedRole && role && ` (${role.name})`}
+  // Pointer, nominee and speaking are shown as a ring around the whole card.
+  const ring = vote?.pointer
+    ? 'ring-4 ring-amber-300'
+    : vote?.nominee
+      ? 'ring-2 ring-red-400'
+      : voice.speaking
+        ? 'ring-4 ring-emerald-400'
+        : '';
+  const token = (
+    <span className="relative block h-full w-full">
+      <Token role={shown} alignment={seat.alignment} size="fill" dead={!seat.alive} showName />
+      {!seat.alive && !seat.ghostVoteUsed && (
+        <span className="absolute -bottom-1 -left-1" title="Ghost vote available" aria-hidden>
+          <Marker title="Ghost vote" className="bg-slate-500" letter="V" />
         </span>
       )}
-      {vote?.nominee && <span className="text-[0.6rem] uppercase text-red-300">Nominee</span>}
-      {vote?.nominator && <span className="text-[0.6rem] uppercase text-slate-400">Nominator</span>}
-    </>
+      {!seat.alive && (
+        <span className="absolute -right-1 -top-1 rounded-full bg-slate-950 px-1 text-xs text-slate-300">
+          †
+        </span>
+      )}
+      {(seat.drunk || seat.poisoned) && (
+        <span className="absolute -bottom-1 -right-1 flex gap-0.5">
+          {seat.drunk && <Marker title="Drunk" className="bg-amber-500" letter="D" />}
+          {seat.poisoned && <Marker title="Poisoned" className="bg-emerald-600" letter="P" />}
+        </span>
+      )}
+    </span>
   );
+
+  const content = (
+    <span
+      className={`relative flex w-full flex-col rounded-lg border border-slate-700 bg-slate-900 ${ring}`}
+      data-speaking={voice.speaking || undefined}
+    >
+      {video && <span className="block overflow-hidden rounded-t-lg [&>*]:w-full">{video}</span>}
+      <span
+        className={`flex min-w-0 flex-col items-center ${video ? 'rounded-b-lg' : 'rounded-lg'} px-1 py-0.5 leading-tight ${isSelf ? 'bg-indigo-500/30' : ''}`}
+        style={{ fontSize: `max(0.7rem, ${layout.width * 0.12}cqw)` }}
+      >
+        <span
+          className={`max-w-full truncate font-medium ${isSelf ? 'text-indigo-100' : 'text-slate-100'} ${seat.alive ? '' : 'line-through decoration-slate-500'}`}
+        >
+          {name}
+        </span>
+        {revealedRole && role && (
+          <span className="max-w-full truncate text-[0.8em] text-slate-400">
+            thought to be {role.name}
+          </span>
+        )}
+        {vote?.nominee && <span className="text-[0.7em] uppercase text-red-300">Nominee</span>}
+        {vote?.nominator && (
+          <span className="text-[0.7em] uppercase text-slate-400">Nominator</span>
+        )}
+      </span>
+      {vote?.raised && (
+        <span className="absolute -left-2 -top-2 text-lg" title="Hand raised" aria-hidden>
+          ✋
+        </span>
+      )}
+      {(voice.muted || voice.away) && (
+        <span
+          className="absolute left-1 top-1 flex gap-0.5 rounded bg-slate-950/80 p-0.5 text-slate-200"
+          aria-hidden
+        >
+          {voice.muted && (
+            <span title="Muted">
+              <MicOff size={14} />
+            </span>
+          )}
+          {voice.away && (
+            <span title="Talking privately">
+              <PhoneCall size={14} />
+            </span>
+          )}
+        </span>
+      )}
+    </span>
+  );
+
+  // The token sits just inside the card, towards the board centre.
+  // How far the card reaches towards the centre depends on the angle and on its height.
+  const halfWidth = layout.width / 2;
+  const halfHeight = video ? layout.width * 0.7 : layout.width * 0.2;
+  const reach = Math.min(
+    halfWidth / Math.max(Math.abs(Math.cos(angle)), 1e-6),
+    halfHeight / Math.max(Math.abs(Math.sin(angle)), 1e-6),
+  );
+  const tokenAt = layout.radius - reach - 1 - layout.token / 2;
+  const reminderAt = (row: number) => tokenAt - layout.token / 2 - 3.5 - row * 6;
+  const activate = onSelect ?? (menu.length > 0 ? onToggleMenu : undefined);
 
   return (
     <li>
       <div
+        className={`group absolute -translate-x-1/2 -translate-y-1/2 hover:z-30 ${activate ? 'cursor-pointer' : ''}`}
+        style={{
+          ...at(tokenAt),
+          width: `${layout.token}%`,
+          fontSize: `${layout.token * 0.3}cqw`,
+        }}
+        data-testid={`token-${seat.id}`}
+        onClick={activate}
+        aria-hidden
+      >
+        <span className="block aspect-square w-full">{token}</span>
+        {shown?.ability && <AbilityCard ability={shown.ability} above={Math.sin(angle) > 0.1} />}
+      </div>
+      <div
         className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
-        style={at(SEAT_RADIUS)}
+        style={{ ...at(layout.radius), width: `${layout.width}%` }}
         data-testid={`seat-${seat.id}`}
       >
-        {video && (
-          <div className="absolute bottom-full left-1/2 mb-1 w-max -translate-x-1/2">{video}</div>
-        )}
         {onSelect ? (
           <button
             type="button"
             onClick={onSelect}
             aria-label={label}
             aria-pressed={selected}
-            className={`flex flex-col items-center gap-0.5 rounded-lg p-1 ${selected ? 'bg-indigo-500/20 ring-2 ring-indigo-400' : 'hover:bg-slate-800/60'}`}
+            className={`flex w-full rounded-xl p-0.5 ${selected ? 'bg-indigo-500/20 ring-2 ring-indigo-400' : 'hover:bg-slate-800/60'}`}
           >
             {content}
           </button>
@@ -342,12 +419,12 @@ function Seat({
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             title={`Actions for ${name}`}
-            className={`flex cursor-pointer flex-col items-center gap-0.5 rounded-lg p-1 ${menuOpen ? 'bg-slate-800/80' : 'hover:bg-slate-800/60'}`}
+            className={`flex w-full cursor-pointer rounded-xl p-0.5 ${menuOpen ? 'bg-slate-800/80' : 'hover:bg-slate-800/60'}`}
           >
             {content}
           </button>
         ) : (
-          <div className="flex flex-col items-center gap-0.5 p-1" aria-label={label} role="group">
+          <div className="flex w-full p-0.5" aria-label={label} role="group">
             {content}
           </div>
         )}
@@ -384,7 +461,7 @@ function Seat({
           <div
             key={reminder.id}
             className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
-            style={at(SEAT_RADIUS - 13 - row * 8, offset)}
+            style={at(reminderAt(row), offset)}
             title={source ? `${source.name}: ${reminder.text}` : reminder.text}
           >
             {source ? (
@@ -401,7 +478,7 @@ function Seat({
       {seat.reminders.length > MAX_VISIBLE_REMINDERS && (
         <span
           className="absolute -translate-x-1/2 -translate-y-1/2 text-xs text-slate-400"
-          style={at(SEAT_RADIUS - 13 - (MAX_VISIBLE_REMINDERS / 2) * 8)}
+          style={at(reminderAt(MAX_VISIBLE_REMINDERS / 2))}
         >
           +{seat.reminders.length - MAX_VISIBLE_REMINDERS}
         </span>
@@ -426,6 +503,18 @@ function Marker({
       className={`flex h-4 w-4 items-center justify-center rounded-full text-[0.6rem] font-bold text-white ${className}`}
     >
       {letter}
+    </span>
+  );
+}
+
+/** The full ability of a character, shown while hovering a seat token. */
+function AbilityCard({ ability, above }: { ability: string; above: boolean }) {
+  return (
+    <span
+      data-testid="ability-card"
+      className={`pointer-events-none absolute left-1/2 z-30 hidden w-64 -translate-x-1/2 rounded-xl border border-slate-600 bg-slate-900/95 p-3 text-left text-sm font-normal leading-snug text-slate-200 shadow-2xl group-hover:block ${above ? 'bottom-full mb-2' : 'top-full mt-2'}`}
+    >
+      {ability}
     </span>
   );
 }

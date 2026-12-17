@@ -11,8 +11,8 @@ allowed to hear.
 | Channel                 | Who is in it                                      | Notes                                     |
 | ----------------------- | ------------------------------------------------- | ----------------------------------------- |
 | Town square             | Everyone by default                               | Open day and night                        |
-| Storyteller             | Players the storyteller talks to privately        | Opened by "Talk" / closed by "Release"    |
-| Private call (`call-…`) | Players who accepted a private call request | Not possible at night; can be turned off by the storyteller |
+| Storyteller             | Players the storyteller talks to privately        | Opened by "Talk privately" / closed by "Release"; closes when the storyteller leaves it |
+| Private call (`call-…`) | Participants who accepted a private call request, and the storyteller if they join | Between players: not possible at night and can be turned off by the storyteller. Calls with the storyteller are always possible |
 
 A *private call* is voice; a *whisper* is a text message to one participant (see the chat).
 
@@ -23,9 +23,16 @@ A *private call* is voice; a *whisper* is a text message to one participant (see
 - Players request a private call by clicking another player's seat on the town square.
   While in a call, the same menu invites that player into your call.
   The seat menu (or the voice panel) also accepts, declines or cancels pending requests.
-- At night the square stays open so players can keep talking. Private calls are not
-  possible and close when night falls. The storyteller can still pull players into their
-  own channel.
+  The storyteller has no seat, so players click the storyteller's tile in the top left corner
+  for the same menu.
+- The voice panel lists only private calls and the storyteller channel with their members,
+  not the town square.
+- The storyteller can invite players, be invited and accept, and join any open call directly
+  with **Join** in the voice panel. The per-player controls (talk privately, mute, move,
+  request or answer a private call) are in the grimoire panel of the selected seat.
+- At night the square stays open so players can keep talking. Private calls between players
+  are not possible, and every call closes when night falls. The storyteller can still pull
+  players into their own channel or start a call with them.
 - The storyteller can mute players, move them between channels, send everyone back to the
   square and allow or forbid private calls and video. A mute silences the microphone, not the
   camera.
@@ -35,13 +42,14 @@ A *private call* is voice; a *whisper* is a text message to one participant (see
 - Everyone in a room is in voice: the client joins automatically when connected and rejoins
   (with backoff) after errors. Microphone access is asked for on join; without a microphone you
   can still listen.
-- **Push to talk** (default): hold `V` (ignored while typing) or the "Hold to talk" button.
-  **Open mic** transmits continuously. The choice and per-player volumes are remembered.
+- **Push to talk** (default): hold `V` (ignored while typing) or the "Hold to talk" button
+  in the voice panel. **Always on** transmits continuously. Pick the mode in **Settings**
+  (gear button in the room toolbar). The choice and per-player volumes are remembered.
   Per-player volume sliders are in the **Players** dialog.
 - **Mute**, **Deafen** and **Camera** are buttons in the room toolbar (top right); deafening
-  also mutes the microphone, and unmuting undeafens. The voice
-  panel has microphone and speaker selection (where the browser supports it).
-- **Camera** (off by default) with camera selection, if the server and the
+  also mutes the microphone, and unmuting undeafens. **Settings** has microphone, speaker
+  (where the browser supports it) and camera selection.
+- **Camera** (off by default), if the server and the
   storyteller allow video. Cameras appear above the seats and, in private channels, as larger
   tiles.
 - A participant can only be connected once: opening the room in a second tab ends the first

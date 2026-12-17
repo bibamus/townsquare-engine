@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   SQUARE_CHANNEL_ID,
   STORYTELLER_CHANNEL_ID,
@@ -6,7 +6,7 @@ import {
   type RoomState,
   type VoiceChannelView,
 } from '@townsquare/shared';
-import { inputClass, panelClass, useAction } from '../lib/useAction.js';
+import { panelClass, useAction } from '../lib/useAction.js';
 import type { VoiceActions } from '../lib/useRoomConnection.js';
 import { PUSH_TO_TALK_CODE, type VoiceController } from '../lib/voice/useVoice.js';
 import { Button, ErrorMessage } from './ui.js';
@@ -26,31 +26,6 @@ export function channelLabel(channel: VoiceChannelView, index: number): string {
   return `Private call ${index}`;
 }
 
-function useAudioDevices(enabled: boolean) {
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  useEffect(() => {
-    const media = typeof navigator === 'undefined' ? undefined : navigator.mediaDevices;
-    if (!enabled || !media?.enumerateDevices) return;
-    let cancelled = false;
-    const refresh = () =>
-      void media.enumerateDevices().then(
-        (list) => !cancelled && setDevices(list.filter((d) => d.deviceId !== '')),
-        () => undefined,
-      );
-    refresh();
-    media.addEventListener?.('devicechange', refresh);
-    return () => {
-      cancelled = true;
-      media.removeEventListener?.('devicechange', refresh);
-    };
-  }, [enabled]);
-  return {
-    inputs: devices.filter((d) => d.kind === 'audioinput'),
-    outputs: devices.filter((d) => d.kind === 'audiooutput'),
-    cameras: devices.filter((d) => d.kind === 'videoinput'),
-  };
-}
-
 /** Voice chat: connection, own controls, channels, private calls and storyteller moderation. */
 export function VoicePanel({ state, selfId, controller, actions }: VoicePanelProps) {
   const { voice } = state;
@@ -60,7 +35,6 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
   const [error, setError] = useState<string>();
   const onResult = (res: AckResponse) => setError(res.ok ? undefined : res.error.message);
   const { busy, run } = useAction(onResult);
-  const { inputs, outputs, cameras } = useAudioDevices(connected);
   const videoOffered = connected && client.videoSupported && voice.videoAvailable;
   const cameraIds = new Set(voice.cameraIds);
 
@@ -72,7 +46,7 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
   const own = voice.channels.find((c) => c.memberIds.includes(selfId));
   const calls = voice.channels.filter((c) => c.kind === 'call');
   const storytellerChannel = voice.channels.find((c) => c.id === STORYTELLER_CHANNEL_ID);
-  const privateIds = new Set(storytellerChannel?.memberIds ?? []);
+  const privateChannels = voice.channels.filter((c) => c.id !== SQUARE_CHANNEL_ID);
 
   const incoming = voice.invites.filter((i) => i.toId === selfId);
   const outgoing = voice.invites.filter((i) => i.fromId === selfId);
@@ -99,17 +73,6 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
 
       {connected && (
         <div className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className={`${inputClass} py-1 text-xs`}
-              aria-label="Talk mode"
-              value={client.mode}
-              onChange={(e) => controller.setMode(e.target.value === 'open' ? 'open' : 'push')}
-            >
-              <option value="push">Push to talk</option>
-              <option value="open">Open mic</option>
-            </select>
-          </div>
           {client.micAvailable &&
             client.mode === 'push' &&
             !client.selfMuted &&
@@ -137,77 +100,25 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
                 : 'Your microphone is off.'}
             {muted.has(selfId) && ' The storyteller muted you.'}
           </p>
-          {(inputs.length > 1 || outputs.length > 1) && (
-            <div className="flex flex-wrap gap-2">
-              {inputs.length > 1 && (
-                <select
-                  className={`${inputClass} min-w-0 flex-1 py-1 text-xs`}
-                  aria-label="Microphone"
-                  value={client.inputDeviceId ?? ''}
-                  onChange={(e) => controller.setInputDevice(e.target.value || undefined)}
-                >
-                  <option value="">Default microphone</option>
-                  {inputs.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || 'Microphone'}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {outputs.length > 1 && (
-                <select
-                  className={`${inputClass} min-w-0 flex-1 py-1 text-xs`}
-                  aria-label="Speaker"
-                  value={client.outputDeviceId ?? ''}
-                  onChange={(e) => controller.setOutputDevice(e.target.value || undefined)}
-                >
-                  <option value="">Default speaker</option>
-                  {outputs.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || 'Speaker'}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          )}
         </div>
       )}
-      {videoOffered && (
-        <div className="flex flex-col gap-2" aria-label="Camera" role="group">
-          {voice.videoAllowed ? (
-            cameras.length > 1 && (
-              <select
-                className={`${inputClass} py-1 text-xs`}
-                aria-label="Camera device"
-                value={client.cameraDeviceId ?? ''}
-                onChange={(e) => controller.setCameraDevice(e.target.value || undefined)}
-              >
-                <option value="">Default camera</option>
-                {cameras.map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label || 'Camera'}
-                  </option>
-                ))}
-              </select>
-            )
-          ) : (
-            <p className="text-xs text-slate-500">The storyteller has turned off video.</p>
-          )}
-        </div>
+      {videoOffered && !voice.videoAllowed && (
+        <p className="text-xs text-slate-500">The storyteller has turned off video.</p>
       )}
       <ErrorMessage>{client.error}</ErrorMessage>
 
-      {own && own.id !== SQUARE_CHANNEL_ID && !isStoryteller && (
-        <Button
-          className={smallButton}
-          variant="secondary"
-          disabled={busy}
-          onClick={() => void run(actions.returnToSquare)}
-        >
-          Return to the square
-        </Button>
-      )}
+      {own &&
+        own.id !== SQUARE_CHANNEL_ID &&
+        !(isStoryteller && own.id === STORYTELLER_CHANNEL_ID) && (
+          <Button
+            className={smallButton}
+            variant="secondary"
+            disabled={busy}
+            onClick={() => void run(actions.returnToSquare)}
+          >
+            Return to the square
+          </Button>
+        )}
 
       {incoming.length > 0 && (
         <ul aria-label="Private call requests" className="flex flex-col gap-1 text-sm">
@@ -259,74 +170,68 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
         </ul>
       )}
 
-      <ol className="flex flex-col gap-2" aria-label="Voice channels">
-        {voice.channels.map((channel) => {
-          const label = channelLabel(channel, channelIndex(channel));
-          return (
-            <li key={channel.id} aria-label={label}>
-              <h3 className="text-xs font-semibold text-slate-300">
-                {label}
-                {own?.id === channel.id && (
-                  <span className="ml-1 font-normal text-indigo-300">· you are here</span>
-                )}
-              </h3>
-              <ul className="mt-1 flex flex-col gap-1">
-                {channel.memberIds.length === 0 && (
-                  <li className="text-xs text-slate-500">Nobody here.</li>
-                )}
-                {channel.memberIds.map((id) => (
-                  <li key={id} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span
-                      className={`h-2 w-2 shrink-0 rounded-full ${
-                        speaking.has(id)
-                          ? 'bg-emerald-400'
-                          : joined.has(id)
-                            ? 'bg-slate-500'
-                            : 'border border-slate-600'
-                      }`}
-                      aria-hidden
-                    />
-                    <span
-                      className={`min-w-0 flex-1 truncate ${joined.has(id) ? 'text-slate-100' : 'text-slate-500'}`}
-                    >
-                      {nameOf(id)}
-                      {id === state.storytellerId && ' (storyteller)'}
-                      {speaking.has(id) && <span className="sr-only"> (speaking)</span>}
-                      {muted.has(id) && ' 🔇'}
-                      {cameraIds.has(id) && (
-                        <span className="text-xs text-slate-400"> · camera</span>
-                      )}
-                      {!joined.has(id) && <span className="text-xs"> · not in voice</span>}
-                    </span>
-                    {isStoryteller && id !== selfId && (
-                      <StorytellerMemberControls
-                        playerId={id}
-                        name={nameOf(id)}
-                        channelId={channel.id}
-                        calls={calls}
-                        muted={muted.has(id)}
-                        isPrivate={privateIds.has(id)}
-                        busy={busy}
-                        onMute={(m) => void run(() => actions.setMuted(id, m))}
-                        onMove={(target) => void run(() => actions.move(id, target))}
-                        onTalk={() =>
-                          void run(() =>
-                            actions.talk(
-                              privateIds.has(id)
-                                ? [...privateIds].filter((p) => p !== id)
-                                : [...privateIds, id],
-                            ),
-                          )
-                        }
-                      />
+      <section aria-label="Private calls" className="flex flex-col gap-2">
+        <h3 className="text-xs font-semibold text-slate-300">Private calls</h3>
+        {privateChannels.length === 0 && (
+          <p className="text-xs text-slate-500">Nobody is in a private call.</p>
+        )}
+        <ol className="flex flex-col gap-2">
+          {privateChannels.map((channel) => {
+            const label = channelLabel(channel, channelIndex(channel));
+            return (
+              <li key={channel.id} aria-label={label}>
+                <div className="flex items-center gap-2">
+                  <h4 className="flex-1 text-xs font-semibold text-slate-300">
+                    {label}
+                    {own?.id === channel.id && (
+                      <span className="ml-1 font-normal text-indigo-300">· you are here</span>
                     )}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          );
-        })}
-      </ol>
+                  </h4>
+                  {isStoryteller && channel.kind === 'call' && own?.id !== channel.id && (
+                    <Button
+                      className="px-2 py-0.5 text-xs"
+                      variant="secondary"
+                      disabled={busy}
+                      aria-label={`Join ${label}`}
+                      onClick={() => void run(() => actions.joinCall(channel.id))}
+                    >
+                      Join
+                    </Button>
+                  )}
+                </div>
+                <ul className="mt-1 flex flex-col gap-1">
+                  {channel.memberIds.map((id) => (
+                    <li key={id} className="flex items-center gap-2 text-sm">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          speaking.has(id)
+                            ? 'bg-emerald-400'
+                            : joined.has(id)
+                              ? 'bg-slate-500'
+                              : 'border border-slate-600'
+                        }`}
+                        aria-hidden
+                      />
+                      <span
+                        className={`min-w-0 flex-1 truncate ${joined.has(id) ? 'text-slate-100' : 'text-slate-500'}`}
+                      >
+                        {nameOf(id)}
+                        {id === state.storytellerId && ' (storyteller)'}
+                        {speaking.has(id) && <span className="sr-only"> (speaking)</span>}
+                        {muted.has(id) && ' 🔇'}
+                        {cameraIds.has(id) && (
+                          <span className="text-xs text-slate-400"> · camera</span>
+                        )}
+                        {!joined.has(id) && <span className="text-xs"> · not in voice</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
 
       {!isStoryteller && !voice.privateCallsAllowed && (
         <p className="text-xs text-slate-500">The storyteller has disabled private calls.</p>
@@ -400,69 +305,5 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
       )}
       <ErrorMessage>{error}</ErrorMessage>
     </section>
-  );
-}
-
-function StorytellerMemberControls({
-  playerId,
-  name,
-  channelId,
-  calls,
-  muted,
-  isPrivate,
-  busy,
-  onMute,
-  onMove,
-  onTalk,
-}: {
-  playerId: string;
-  name: string;
-  channelId: string;
-  calls: VoiceChannelView[];
-  muted: boolean;
-  isPrivate: boolean;
-  busy: boolean;
-  onMute: (muted: boolean) => void;
-  onMove: (channelId: string) => void;
-  onTalk: () => void;
-}) {
-  return (
-    <span className="flex items-center gap-1" data-testid={`voice-controls-${playerId}`}>
-      <Button
-        className="px-2 py-0.5 text-xs"
-        variant="secondary"
-        disabled={busy}
-        aria-label={
-          isPrivate ? `Stop talking privately with ${name}` : `Talk privately with ${name}`
-        }
-        onClick={onTalk}
-      >
-        {isPrivate ? 'Release' : 'Talk'}
-      </Button>
-      <Button
-        className="px-2 py-0.5 text-xs"
-        variant={muted ? 'danger' : 'secondary'}
-        disabled={busy}
-        aria-label={muted ? `Unmute ${name}` : `Mute ${name}`}
-        onClick={() => onMute(!muted)}
-      >
-        {muted ? 'Unmute' : 'Mute'}
-      </Button>
-      <select
-        className={`${inputClass} px-1 py-0.5 text-xs`}
-        aria-label={`Move ${name}`}
-        value={channelId}
-        disabled={busy}
-        onChange={(e) => onMove(e.target.value)}
-      >
-        <option value={SQUARE_CHANNEL_ID}>Square</option>
-        <option value={STORYTELLER_CHANNEL_ID}>Storyteller</option>
-        {calls.map((c, i) => (
-          <option key={c.id} value={c.id}>
-            Private call {i + 1}
-          </option>
-        ))}
-      </select>
-    </span>
   );
 }

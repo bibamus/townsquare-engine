@@ -74,12 +74,60 @@ describe('VoiceChannels', () => {
 
   it('rejects invalid invites', () => {
     const voice = setup();
-    expect(() => voice.invite(ST, ['a'])).toThrow();
-    expect(() => voice.invite('a', [ST])).toThrow();
     expect(() => voice.invite('a', ['a'])).toThrow();
     expect(() => voice.invite('a', ['zz'])).toThrow('Player not found');
     voice.setPrivateCallsAllowed(false);
     expect(() => voice.invite('a', ['b'])).toThrow('turned off private calls');
+  });
+
+  it('lets the storyteller invite, be invited and join private calls', () => {
+    const voice = setup();
+    call(voice, ST, 'a');
+    expect(channels(voice)).toEqual({ square: ['b', 'c', 'd'], 'call-2': [ST, 'a'] });
+    expect(voice.canHear('a', ST)).toBe(true);
+    expect(voice.canHear('b', ST)).toBe(false);
+    call(voice, 'b', ST);
+    expect(channels(voice)).toEqual({ square: ['a', 'c', 'd'], 'call-4': [ST, 'b'] });
+    voice.returnToSquare(ST);
+    expect(channels(voice)).toEqual({ square: [ST, 'a', 'b', 'c', 'd'] });
+
+    call(voice, 'a', 'b');
+    const id = voice.view(ST, true, true).channels.find((c) => c.kind === 'call')!.id;
+    voice.joinCall(id);
+    expect(channels(voice)[id]).toEqual([ST, 'a', 'b']);
+    expect(() => voice.joinCall('call-nope')).toThrow('not found');
+    expect(() => voice.joinCall('storyteller')).toThrow('not found');
+  });
+
+  it('exempts calls with the storyteller from the toggle and the night', () => {
+    const voice = setup();
+    voice.setPrivateCallsAllowed(false);
+    expect(() => voice.invite('a', ['b'])).toThrow('turned off private calls');
+    call(voice, 'a', ST);
+    voice.setPrivateCallsAllowed(true);
+    voice.setPhase('night');
+    expect(() => voice.invite('a', ['b'])).toThrow('not possible at night');
+    call(voice, ST, 'b');
+    expect(channels(voice)).toEqual({ square: ['a', 'c', 'd'], 'call-4': [ST, 'b'] });
+  });
+
+  it('closes the storyteller channel when the storyteller leaves it', () => {
+    const voice = setup();
+    voice.talk(['a', 'b']);
+    expect(() => voice.invite(ST, ['c'])).toThrow('End your private talk first');
+    call(voice, 'c', 'd');
+    const [invite] = voice.invite('c', [ST]);
+    voice.respondToInvite(ST, invite!.id, true);
+    expect(channels(voice)).toEqual({ square: ['a', 'b'], 'call-2': [ST, 'c', 'd'] });
+
+    voice.talk(['a']);
+    expect(channels(voice)).toEqual({
+      square: ['b'],
+      storyteller: [ST, 'a'],
+      'call-2': ['c', 'd'],
+    });
+    voice.joinCall('call-2');
+    expect(channels(voice)).toEqual({ square: ['a', 'b'], 'call-2': [ST, 'c', 'd'] });
   });
 
   it('has no limit on private call size', () => {

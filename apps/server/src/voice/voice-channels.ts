@@ -82,21 +82,26 @@ export class VoiceChannels {
     return this.joined.has(id);
   }
 
-  /** Ask players to join a private call (the inviter's call, or a new one). */
+  /**
+   * Ask participants to join a private call (the inviter's call, or a new one). Calls with the
+   * storyteller (as inviter or invitee) are possible even when private calls are off or at night.
+   */
   invite(fromId: string, toIds: string[]): VoiceInviteView[] {
-    this.requirePlayer(fromId);
-    this.requirePrivateCallsPossible();
+    this.requireParticipant(fromId);
     const fromChannel = this.channelOf.get(fromId);
     if (fromChannel === STORYTELLER_CHANNEL_ID) {
-      throw new AppError('NOT_ALLOWED', 'You are talking to the storyteller');
+      throw new AppError(
+        'NOT_ALLOWED',
+        fromId === this.storytellerId
+          ? 'End your private talk first'
+          : 'You are talking to the storyteller',
+      );
     }
     const created: VoiceInviteView[] = [];
     for (const toId of new Set(toIds)) {
       if (toId === fromId) throw new AppError('NOT_ALLOWED', 'You cannot invite yourself');
-      if (toId === this.storytellerId) {
-        throw new AppError('NOT_ALLOWED', 'The storyteller cannot be invited to a private call');
-      }
-      this.requirePlayer(toId);
+      this.requireParticipant(toId);
+      this.requirePrivateCallsPossible(fromId, toId);
       if (this.channelOf.get(toId) === fromChannel && fromChannel !== SQUARE_CHANNEL_ID) {
         continue;
       }
@@ -117,8 +122,8 @@ export class VoiceChannels {
     }
     this.invites.delete(inviteId);
     if (!accept) return;
-    this.requirePrivateCallsPossible();
-    if (this.channelOf.get(actorId) === STORYTELLER_CHANNEL_ID) {
+    this.requirePrivateCallsPossible(invite.fromId, actorId);
+    if (this.channelOf.get(actorId) === STORYTELLER_CHANNEL_ID && actorId !== this.storytellerId) {
       throw new AppError('NOT_ALLOWED', 'You are talking to the storyteller');
     }
     const fromChannel = this.channelOf.get(invite.fromId);
@@ -150,11 +155,14 @@ export class VoiceChannels {
   /** Leave a private call or the storyteller channel; the storyteller closes their channel. */
   returnToSquare(actorId: string): void {
     this.requireParticipant(actorId);
-    if (actorId === this.storytellerId) {
-      this.closeStorytellerChannel();
-      return;
-    }
     this.channelOf.set(actorId, SQUARE_CHANNEL_ID);
+    this.cleanUp();
+  }
+
+  /** Storyteller: join an open private call without an invite. */
+  joinCall(callId: string): void {
+    if (!this.calls.has(callId)) throw new AppError('NOT_FOUND', 'Private call not found');
+    this.channelOf.set(this.storytellerId, callId);
     this.cleanUp();
   }
 
@@ -281,7 +289,10 @@ export class VoiceChannels {
     this.invites.clear();
   }
 
-  /** Private calls need two players; the storyteller channel needs a player besides the storyteller. */
+  /**
+   * Private calls need two members; the storyteller channel needs the storyteller and at least
+   * one player.
+   */
   private cleanUp(): void {
     for (const callId of this.calls) {
       const members = this.membersOf(callId);
@@ -290,12 +301,18 @@ export class VoiceChannels {
         this.calls.delete(callId);
       }
     }
-    if (this.membersOf(STORYTELLER_CHANNEL_ID).every((id) => id === this.storytellerId)) {
+    const storytellerChannel = this.membersOf(STORYTELLER_CHANNEL_ID);
+    if (
+      !storytellerChannel.includes(this.storytellerId) ||
+      storytellerChannel.every((id) => id === this.storytellerId)
+    ) {
       this.closeStorytellerChannel();
     }
   }
 
-  private requirePrivateCallsPossible(): void {
+  /** Calls with the storyteller are exempt from the toggle and the night. */
+  private requirePrivateCallsPossible(...participantIds: string[]): void {
+    if (participantIds.includes(this.storytellerId)) return;
     if (!this.privateCallsAllowed) {
       throw new AppError('NOT_ALLOWED', 'The storyteller has turned off private calls');
     }
