@@ -152,6 +152,8 @@ export function attachSocketServer(
   io.on('connection', (socket: GameSocket) => {
     const { roomCode, playerId } = socket.data;
     if (rateLimits) socket.use(socketRateLimiter(rateLimits));
+    // One connection per participant: a new tab takes over from the old one.
+    endSessions([playerId], 'replaced');
     rooms.connect(roomCode, playerId);
     void socket.join([roomChannel(roomCode), playerChannel(playerId)]);
     socket.emit('chat:history', rooms.chatHistory(roomCode, playerId));
@@ -355,7 +357,6 @@ export function attachSocketServer(
     });
 
     registerVoiceHandlers({
-      io,
       socket,
       rooms,
       voice,

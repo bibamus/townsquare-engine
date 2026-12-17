@@ -10,7 +10,6 @@ import { inputClass, panelClass, useAction } from '../lib/useAction.js';
 import type { VoiceActions } from '../lib/useRoomConnection.js';
 import { PUSH_TO_TALK_CODE, type VoiceController } from '../lib/voice/useVoice.js';
 import { Button, ErrorMessage } from './ui.js';
-import { VideoTile } from './VideoTile.js';
 
 export interface VoicePanelProps {
   state: RoomState;
@@ -92,24 +91,12 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
 
   return (
     <section className={panelClass} aria-label="Voice">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm uppercase tracking-widest text-slate-400">Voice</h2>
-        {voice.available &&
-          (client.status === 'idle' ? (
-            <Button className={smallButton} onClick={controller.join}>
-              Join voice
-            </Button>
-          ) : (
-            <Button className={smallButton} variant="secondary" onClick={controller.leave}>
-              {client.status === 'connecting' ? 'Cancel' : 'Leave voice'}
-            </Button>
-          ))}
-      </div>
+      <h2 className="text-sm uppercase tracking-widest text-slate-400">Voice</h2>
 
       {!voice.available && (
         <p className="text-sm text-slate-400">Voice chat is not enabled on this server.</p>
       )}
-      {client.status === 'connecting' && (
+      {voice.available && !connected && (
         <p role="status" className="text-sm text-slate-400">
           Connecting to voice…
         </p>
@@ -118,23 +105,6 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
       {connected && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              className={smallButton}
-              variant={client.selfMuted ? 'danger' : 'secondary'}
-              aria-pressed={client.selfMuted}
-              disabled={!client.micAvailable}
-              onClick={() => controller.setSelfMuted(!client.selfMuted)}
-            >
-              {client.selfMuted ? 'Unmute' : 'Mute'}
-            </Button>
-            <Button
-              className={smallButton}
-              variant={client.deafened ? 'danger' : 'secondary'}
-              aria-pressed={client.deafened}
-              onClick={() => controller.setDeafened(!client.deafened)}
-            >
-              {client.deafened ? 'Undeafen' : 'Deafen'}
-            </Button>
             <select
               className={`${inputClass} py-1 text-xs`}
               aria-label="Talk mode"
@@ -145,22 +115,25 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
               <option value="open">Open mic</option>
             </select>
           </div>
-          {client.micAvailable && client.mode === 'push' && !client.selfMuted && (
-            <button
-              type="button"
-              className={`select-none rounded-md px-3 py-2 text-sm font-medium ${
-                client.pushing ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-100'
-              }`}
-              onPointerDown={() => controller.setPushing(true)}
-              onPointerUp={() => controller.setPushing(false)}
-              onPointerLeave={() => controller.setPushing(false)}
-              onPointerCancel={() => controller.setPushing(false)}
-            >
-              {client.pushing
-                ? 'Talking…'
-                : `Hold to talk (or hold ${PUSH_TO_TALK_CODE.replace('Key', '')})`}
-            </button>
-          )}
+          {client.micAvailable &&
+            client.mode === 'push' &&
+            !client.selfMuted &&
+            !client.deafened && (
+              <button
+                type="button"
+                className={`select-none rounded-md px-3 py-2 text-sm font-medium ${
+                  client.pushing ? 'bg-emerald-500 text-white' : 'bg-slate-800 text-slate-100'
+                }`}
+                onPointerDown={() => controller.setPushing(true)}
+                onPointerUp={() => controller.setPushing(false)}
+                onPointerLeave={() => controller.setPushing(false)}
+                onPointerCancel={() => controller.setPushing(false)}
+              >
+                {client.pushing
+                  ? 'Talking…'
+                  : `Hold to talk (or hold ${PUSH_TO_TALK_CODE.replace('Key', '')})`}
+              </button>
+            )}
           <p className="text-xs text-slate-500" data-testid="voice-status">
             {!client.micAvailable
               ? 'Listening only.'
@@ -212,48 +185,23 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
       {videoOffered && (
         <div className="flex flex-col gap-2" aria-label="Camera" role="group">
           {voice.videoAllowed ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                className={smallButton}
-                variant={client.cameraOn ? 'danger' : 'secondary'}
-                aria-pressed={client.cameraOn}
-                disabled={client.cameraStarting}
-                onClick={() =>
-                  client.cameraOn ? controller.stopCamera() : controller.startCamera()
-                }
+            cameras.length > 1 && (
+              <select
+                className={`${inputClass} py-1 text-xs`}
+                aria-label="Camera device"
+                value={client.cameraDeviceId ?? ''}
+                onChange={(e) => controller.setCameraDevice(e.target.value || undefined)}
               >
-                {client.cameraOn
-                  ? 'Turn camera off'
-                  : client.cameraStarting
-                    ? 'Starting camera…'
-                    : 'Turn camera on'}
-              </Button>
-              {cameras.length > 1 && (
-                <select
-                  className={`${inputClass} min-w-0 flex-1 py-1 text-xs`}
-                  aria-label="Camera device"
-                  value={client.cameraDeviceId ?? ''}
-                  onChange={(e) => controller.setCameraDevice(e.target.value || undefined)}
-                >
-                  <option value="">Default camera</option>
-                  {cameras.map((d) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || 'Camera'}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
+                <option value="">Default camera</option>
+                {cameras.map((d) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label || 'Camera'}
+                  </option>
+                ))}
+              </select>
+            )
           ) : (
             <p className="text-xs text-slate-500">The storyteller has turned off video.</p>
-          )}
-          {client.localVideo && (
-            <VideoTile
-              track={client.localVideo}
-              label="Your camera"
-              mirrored
-              className="aspect-video w-40 rounded-md"
-            />
           )}
         </div>
       )}
@@ -362,18 +310,6 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
                       )}
                       {!joined.has(id) && <span className="text-xs"> · not in voice</span>}
                     </span>
-                    {connected && id !== selfId && client.hearing.includes(id) && (
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        className="w-16"
-                        aria-label={`Volume of ${nameOf(id)}`}
-                        value={client.volumes[id] ?? 1}
-                        onChange={(e) => controller.setVolume(id, Number(e.target.value))}
-                      />
-                    )}
                     {isStoryteller && id !== selfId && (
                       <StorytellerMemberControls
                         playerId={id}

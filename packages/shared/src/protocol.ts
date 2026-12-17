@@ -174,8 +174,11 @@ export type AckResponse<T = undefined> =
   | { ok: false; error: ErrorBody };
 export type Ack<T = undefined> = (response: AckResponse<T>) => void;
 
-/** `expired`: the server closed the room after a period of inactivity or at its maximum age. */
-export type SessionEndReason = 'kicked' | 'left' | 'room_closed' | 'expired';
+/**
+ * `expired`: the server closed the room after a period of inactivity or at its maximum age.
+ * `replaced`: the participant connected again (e.g. in another tab); only one connection stays.
+ */
+export type SessionEndReason = 'kicked' | 'left' | 'room_closed' | 'expired' | 'replaced';
 
 /** Sent in the Socket.IO handshake (`auth` option). */
 export interface SocketAuth {
@@ -199,7 +202,7 @@ export interface ServerToClientEvents {
   'voice:consumerClosed': (payload: { consumerId: string }) => void;
   /** Audible participants who are currently speaking (the own ID included). */
   'voice:speaking': (payload: { playerIds: string[] }) => void;
-  /** The voice session of this socket ended; join again if wanted. */
+  /** The voice session of this socket ended (the client rejoins while voice is available). */
   'voice:ended': (payload: { reason: VoiceEndReason }) => void;
 }
 

@@ -9,7 +9,8 @@ players and the storyteller.
 
 - React + Tailwind, single dark theme, generic token visuals.
 - Room page: a full-screen game table. The town square fills the screen; an identity card sits
-  top-left, a toolbar top-right (mic, _Players_ dialog with room code / participants, and the
+  top-left, a toolbar top-right (mic, deafen, camera, _Players_ dialog with room code /
+  participants, and the
   storyteller's _Setup_ dialog), and phase / alive count / room code bottom-right. Panels open as
   drawers from edge rails: _Game_, _Voice_ and _Chat_ on the left; _Characters_, _Night order_
   (storyteller, at night) and _Grimoire_ (storyteller; opens when a seat is clicked) on the right.

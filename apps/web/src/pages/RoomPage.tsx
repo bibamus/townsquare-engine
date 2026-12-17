@@ -26,6 +26,7 @@ const END_MESSAGES: Record<EndReason, string> = {
   kicked: 'You were removed from the room by the storyteller.',
   room_closed: 'The storyteller closed the room.',
   expired: 'The room was closed after a period of inactivity.',
+  replaced: 'This room was opened in another tab or window.',
   invalid_session: 'Your session is no longer valid. The room may have been closed.',
 };
 
@@ -61,7 +62,7 @@ function Room({ code }: { code: string }) {
             <Button onClick={() => navigate('/')}>Back to home</Button>
             {endReason !== 'room_closed' && endReason !== 'expired' && (
               <Button variant="secondary" onClick={() => setEndReason(undefined)}>
-                Join again
+                {endReason === 'replaced' ? 'Use this tab' : 'Join again'}
               </Button>
             )}
           </div>
@@ -83,8 +84,11 @@ function Room({ code }: { code: string }) {
       key={session.sessionToken}
       session={session}
       onEnded={(reason) => {
-        clearSession(code);
-        setSession(undefined);
+        // The other tab still uses the session; "Join again" takes it back.
+        if (reason !== 'replaced') {
+          clearSession(code);
+          setSession(undefined);
+        }
         setEndReason(reason);
       }}
     />
@@ -101,7 +105,6 @@ function ConnectedRoom({
   const connection = useRoomConnection(session, onEnded);
   const [actionError, setActionError] = useState<string>();
   const voice = useVoice(
-    session.roomCode,
     connection.status,
     connection.signal,
     connection.state?.voice.available ?? false,

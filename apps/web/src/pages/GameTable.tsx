@@ -3,7 +3,7 @@ import { SQUARE_CHANNEL_ID, type RoomState } from '@townsquare/shared';
 import { ChatPanel, chatCounts } from '../components/ChatPanel.js';
 import { DayPanel } from '../components/DayPanel.js';
 import { GamePanel, NightOrderPanel } from '../components/GamePanel.js';
-import { CameraIcon, MicIcon, SetupIcon, UsersIcon } from '../components/icons.js';
+import { CameraIcon, HeadphonesIcon, MicIcon, SetupIcon, UsersIcon } from '../components/icons.js';
 import { InfoComposer, InfoInbox } from '../components/InfoPanel.js';
 import { LobbyView } from '../components/LobbyView.js';
 import { MyCharacter, RoleLine, ScriptSheet } from '../components/ScriptSheet.js';
@@ -225,6 +225,8 @@ export function GameTable({
   }
 
   const connected = voice.state.status !== 'idle';
+  // Deafened users are always muted as well.
+  const micMuted = voice.state.selfMuted || voice.state.deafened;
   const names = new Map(state.participants.map((p) => [p.id, p.name]));
   const videoUsable =
     voice.state.status === 'connected' &&
@@ -235,30 +237,42 @@ export function GameTable({
   const seatedIds = new Set(setup.seats.map((s) => s.playerId));
   const ownChannel = state.voice.channels.find((c) => c.memberIds.includes(selfId));
   const inPrivate = ownChannel !== undefined && ownChannel.id !== SQUARE_CHANNEL_ID;
+  // People without a camera get a placeholder of the same size, so the layout never shifts.
+  const tileClass = 'aspect-square w-36 rounded-lg border border-slate-700';
+  const placeholder = (label: string): ReactNode => (
+    <div
+      role="img"
+      aria-label={label}
+      className={`${tileClass} flex items-center justify-center bg-slate-900/80 text-slate-600`}
+    >
+      <CameraIcon off />
+    </div>
+  );
   const seatVideo = (playerId: string): ReactNode => {
     if (playerId === selfId) {
-      return (
-        voice.state.localVideo && (
-          <VideoTile
-            track={voice.state.localVideo}
-            label="Your camera"
-            mirrored
-            className="aspect-video w-20 rounded-md border border-slate-700"
-          />
-        )
+      return voice.state.localVideo ? (
+        <VideoTile
+          track={voice.state.localVideo}
+          label="Your camera"
+          mirrored
+          className={tileClass}
+        />
+      ) : (
+        placeholder('Your camera is off')
       );
     }
     const video = videoOf.get(playerId);
-    return (
-      video && (
-        <VideoTile
-          track={video.track}
-          consumerId={video.consumerId}
-          onReport={voice.reportTile}
-          label={`Camera of ${names.get(playerId) ?? 'Unknown'}`}
-          className="aspect-video w-20 rounded-md border border-slate-700"
-        />
-      )
+    const name = names.get(playerId) ?? 'Unknown';
+    return video ? (
+      <VideoTile
+        track={video.track}
+        consumerId={video.consumerId}
+        onReport={voice.reportTile}
+        label={`Camera of ${name}`}
+        className={tileClass}
+      />
+    ) : (
+      placeholder(`No camera from ${name}`)
     );
   };
   // Larger tiles for whoever has no seat (e.g. the storyteller) and, in a whisper or with the
@@ -270,24 +284,28 @@ export function GameTable({
   const stageSelf =
     !isStoryteller && voice.state.localVideo !== undefined && (inPrivate || !seatedIds.has(selfId));
   const storytellerVideo = isStoryteller ? undefined : videoOf.get(state.storytellerId);
-  const storytellerTile = isStoryteller
-    ? voice.state.localVideo && (
-        <VideoTile
-          track={voice.state.localVideo}
-          label="Your camera"
-          mirrored
-          className="aspect-video w-48 rounded-lg border border-slate-700"
-        />
-      )
-    : storytellerVideo && (
-        <VideoTile
-          track={storytellerVideo.track}
-          consumerId={storytellerVideo.consumerId}
-          onReport={voice.reportTile}
-          label="Camera of the storyteller"
-          className="aspect-video w-48 rounded-lg border border-slate-700"
-        />
-      );
+  const storytellerTile = isStoryteller ? (
+    voice.state.localVideo ? (
+      <VideoTile
+        track={voice.state.localVideo}
+        label="Your camera"
+        mirrored
+        className={tileClass}
+      />
+    ) : (
+      placeholder('Your camera is off')
+    )
+  ) : storytellerVideo ? (
+    <VideoTile
+      track={storytellerVideo.track}
+      consumerId={storytellerVideo.consumerId}
+      onReport={voice.reportTile}
+      label="Camera of the storyteller"
+      className={tileClass}
+    />
+  ) : (
+    placeholder('No camera from the storyteller')
+  );
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-slate-950 text-slate-100">
@@ -325,6 +343,7 @@ export function GameTable({
       </div>
 
       <div className="absolute left-3 top-3 z-30 flex flex-col items-start gap-2">
+        {storytellerTile}
         <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/90 py-1.5 pl-1.5 pr-4">
           {isStoryteller ? (
             <span className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-500/30 text-sm font-bold text-indigo-100">
@@ -347,7 +366,6 @@ export function GameTable({
             </p>
           </div>
         </div>
-        {storytellerTile}
       </div>
 
       <div
@@ -357,15 +375,25 @@ export function GameTable({
       >
         {state.voice.available &&
           (connected ? (
-            <IconButton
-              label={voice.state.selfMuted ? 'Unmute microphone' : 'Mute microphone'}
-              pressed={voice.state.selfMuted}
-              onClick={() => voice.setSelfMuted(!voice.state.selfMuted)}
-            >
-              <MicIcon muted={voice.state.selfMuted} />
-            </IconButton>
+            <>
+              <IconButton
+                label={micMuted ? 'Unmute microphone' : 'Mute microphone'}
+                pressed={micMuted}
+                disabled={!voice.state.micAvailable}
+                onClick={() => voice.setSelfMuted(!micMuted)}
+              >
+                <MicIcon muted={micMuted || !voice.state.micAvailable} />
+              </IconButton>
+              <IconButton
+                label={voice.state.deafened ? 'Undeafen' : 'Deafen'}
+                pressed={voice.state.deafened}
+                onClick={() => voice.setDeafened(!voice.state.deafened)}
+              >
+                <HeadphonesIcon off={voice.state.deafened} />
+              </IconButton>
+            </>
           ) : (
-            <IconButton label="Join voice chat" onClick={voice.join}>
+            <IconButton label="Connecting to voice chat" disabled>
               <MicIcon muted />
             </IconButton>
           ))}
@@ -425,7 +453,7 @@ export function GameTable({
                 consumerId={v.consumerId}
                 onReport={voice.reportTile}
                 label={`Camera of ${names.get(v.speakerId) ?? 'Unknown'}`}
-                className="aspect-video w-48 rounded-lg border border-slate-700"
+                className="aspect-square w-36 rounded-lg border border-slate-700"
               />
               <span className="text-xs text-slate-300">{names.get(v.speakerId) ?? 'Unknown'}</span>
             </li>
@@ -436,7 +464,7 @@ export function GameTable({
                 track={voice.state.localVideo}
                 label="Your camera"
                 mirrored
-                className="aspect-video w-32 rounded-lg border border-slate-700"
+                className="aspect-square w-24 rounded-lg border border-slate-700"
               />
               <span className="text-xs text-slate-300">You</span>
             </li>
@@ -473,6 +501,8 @@ export function GameTable({
             shareUrl={shareUrl}
             onLeave={onLeave}
             onKick={onKick}
+            volumes={voice.state.status === 'connected' ? voice.state.volumes : undefined}
+            onVolume={voice.setVolume}
           />
         </Dialog>
       )}

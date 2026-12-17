@@ -107,8 +107,6 @@ export interface JoinedPeer {
   routerRtpCapabilities: unknown;
   sendTransport: VoiceTransportOptions;
   recvTransport: VoiceTransportOptions;
-  /** Socket whose voice session was replaced by this join (another tab). */
-  replacedSocketId: string | undefined;
 }
 
 const consumerKey = (kind: VoiceMediaKind, senderId: string) => `${kind}:${senderId}`;
@@ -221,8 +219,6 @@ export class VoiceMedia {
         routerRtpCapabilities: room.router.rtpCapabilities,
         sendTransport: transportInfo(send),
         recvTransport: transportInfo(recv),
-        replacedSocketId:
-          previous && previous.socketId !== socketId ? previous.socketId : undefined,
       };
     });
   }

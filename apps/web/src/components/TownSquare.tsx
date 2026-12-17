@@ -293,7 +293,7 @@ function Seat({
         data-testid={`seat-${seat.id}`}
       >
         {video && (
-          <div className="absolute bottom-full left-1/2 mb-1 -translate-x-1/2">{video}</div>
+          <div className="absolute bottom-full left-1/2 mb-1 w-max -translate-x-1/2">{video}</div>
         )}
         {onSelect ? (
           <button

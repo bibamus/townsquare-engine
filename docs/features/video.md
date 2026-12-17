@@ -13,11 +13,13 @@ channel rules: you only see who you could also hear.
 - A video consumer exists only between participants in the same channel; at night the
   square is dark between players, like audio. A storyteller **mute** silences the
   microphone only, the camera stays visible (`canSeeInVoice` in `packages/shared`).
-- Cameras are **off by default**. The voice panel and the room toolbar toggle the camera;
-  the panel also has a camera picker (remembered) and a preview. After a reconnect the
-  camera turns back on; leaving voice or opening voice in another tab turns it off.
-- The town square shows small tiles above the seats. The storyteller's camera sits in the top
-  left corner. Larger tiles at the bottom of the screen show other people without a seat and
+- Cameras are **off by default**. The room toolbar toggles the camera; the voice panel has a
+  camera picker (remembered). After a voice reconnect the
+  camera turns back on; reloading or opening the room in another tab turns it off.
+- All video tiles are square (cropped). Seats and the storyteller always show a placeholder of
+  the same size when there is no video, so the layout never changes. The town square shows tiles above the seats. The
+  storyteller's camera sits in the top left corner, above the identity card. Larger tiles at the
+  bottom of the screen show other people without a seat and
   everyone in a whisper or storyteller channel.
 - Cameras send three simulcast layers (1/4, 1/2 and full resolution, up to 640×360,
   sharing `VIDEO_MAX_BITRATE`). Each client reports the size of its tiles

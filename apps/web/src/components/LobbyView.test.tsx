@@ -61,4 +61,18 @@ describe('LobbyView', () => {
     expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Leave room' })).toBeTruthy();
   });
+
+  it('shows volume sliders for other participants when given', () => {
+    const onVolume = vi.fn();
+    renderLobby({ selfId: 'a', volumes: { b: 0.4 }, onVolume });
+    expect(screen.queryByLabelText('Volume of Alice')).toBeNull();
+    expect((screen.getByLabelText('Volume of Bob') as HTMLInputElement).value).toBe('0.4');
+    fireEvent.change(screen.getByLabelText('Volume of Story'), { target: { value: '0.5' } });
+    expect(onVolume).toHaveBeenCalledWith('st', 0.5);
+  });
+
+  it('hides volume sliders without voice', () => {
+    renderLobby({ selfId: 'a' });
+    expect(screen.queryByLabelText(/Volume of/)).toBeNull();
+  });
 });

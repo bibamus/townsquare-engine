@@ -468,8 +468,9 @@ interface VoiceState {
       square), unmute at dawn
 - [x] Push-to-talk (`V` key or hold button) and open-mic, per-user volume, self
       mute/deafen
-- [x] Reconnect handling (rejoin voice after refresh / reconnect; channel membership lives
-      on the server; ICE restart on transport failure; a second tab takes over voice)
+- [x] Reconnect handling (always in voice while connected, rejoin after errors; channel
+      membership lives on the server; ICE restart on transport failure; a second tab takes
+      over the whole session)
 - [x] Spike: mediasoup prebuilt worker on a glibc base image (`bookworm-slim`), integration
       tests with a real mediasoup worker validate the consumer-per-channel routing model
 ### Milestone 7 — Hardening & self-hosting (≈2 days)

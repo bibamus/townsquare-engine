@@ -115,15 +115,18 @@ describe('socket server', () => {
     expect(state.participants).toHaveLength(2);
   });
 
-  it('keeps a player connected while any of their tabs is open', async () => {
+  it('ends the older connection when a player connects in another tab', async () => {
     const st = await createRoom();
     const stSocket = connect(st.sessionToken);
     await nextState(stSocket);
+    const ended = once<{ reason: string }>(stSocket, 'session:ended');
     const tab2 = connect(st.sessionToken);
-    await nextState(tab2);
-    stSocket.disconnect();
+    const tab2State = nextState(tab2);
+    expect(await ended).toEqual({ reason: 'replaced' });
+    await tab2State;
     // Give the server time to process the disconnect.
     await new Promise((r) => setTimeout(r, 50));
+    expect(stSocket.connected).toBe(false);
     expect(app.rooms.getState(st.roomCode, st.playerId).participants[0]?.connected).toBe(true);
   });
 

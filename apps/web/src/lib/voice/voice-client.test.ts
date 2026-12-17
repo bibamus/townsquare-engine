@@ -235,6 +235,29 @@ describe('VoiceClient', () => {
     expect(producer.paused).toBe(true);
   });
 
+  it('mutes while deafened and undeafens when unmuting', async () => {
+    const { client, transports } = setup();
+    await client.join();
+    client.setMode('open');
+    await flush();
+    const producer = transports[0]!.producer!;
+    expect(producer.paused).toBe(false);
+
+    client.setDeafened(true);
+    await flush();
+    expect(producer.paused).toBe(true);
+    expect(client.getState().transmitting).toBe(false);
+
+    client.setDeafened(false);
+    await flush();
+    expect(producer.paused).toBe(false);
+
+    client.setDeafened(true);
+    client.setSelfMuted(false);
+    await flush();
+    expect(client.getState()).toMatchObject({ deafened: false, transmitting: true });
+  });
+
   it('connects transports through the server', async () => {
     const { client, requests, transports } = setup();
     await client.join();
@@ -296,35 +319,91 @@ describe('VoiceClient', () => {
     });
   });
 
-  it('cleans up on leave and when the server ends voice', async () => {
-    const { client, requests, transports, micTrack, server, audios } = setup();
+  it('cleans up when the server ends voice', async () => {
+    const { client, transports, micTrack, server, audios } = setup();
     await client.join();
     server('voice:consumer', consumer('c1', 'b'));
     await flush();
 
-    await client.leave();
-    expect(requests.at(-1)).toEqual(['voice:leave', undefined]);
+    server('voice:ended', { reason: 'unavailable' });
     expect(transports.every((t) => t.closed)).toBe(true);
     expect(transports[0]!.producer!.closed).toBe(true);
     expect(micTrack.stop).toHaveBeenCalled();
     expect(audios[0]!.pause).toHaveBeenCalled();
-    expect(client.getState()).toMatchObject({ status: 'idle', hearing: [] });
-
-    await client.join();
-    server('voice:ended', { reason: 'replaced' });
     expect(client.getState()).toMatchObject({
       status: 'idle',
-      error: 'Voice was opened in another tab.',
+      hearing: [],
+      error: 'The voice server is unavailable.',
     });
   });
 
-  it('restarts ICE when a transport fails', async () => {
+  it('stays in voice while active and rejoins with backoff after errors', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, requests, responses, server } = setup();
+      const joins = () => requests.filter(([e]) => e === 'voice:join').length;
+      responses['voice:join'] = {
+        ok: false,
+        error: { code: 'INTERNAL_ERROR', message: 'Unexpected error' },
+      };
+      client.setActive(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(joins()).toBe(1);
+      expect(client.getState()).toMatchObject({ status: 'idle', error: 'Unexpected error' });
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(joins()).toBe(2);
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(joins()).toBe(2);
+
+      responses['voice:join'] = { ok: true, data: joinResponse };
+      await vi.advanceTimersByTimeAsync(1);
+      expect(joins()).toBe(3);
+      expect(client.getState().status).toBe('connected');
+
+      // Success resets the backoff.
+      server('voice:ended', { reason: 'unavailable' });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(joins()).toBe(4);
+      expect(client.getState()).toMatchObject({ status: 'connected', error: undefined });
+
+      client.setActive(false);
+      expect(client.getState().status).toBe('idle');
+      server('voice:ended', { reason: 'unavailable' });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(joins()).toBe(4);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejoins when a transport fails', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, requests, transports } = setup();
+      client.setActive(true);
+      await vi.advanceTimersByTimeAsync(0);
+      transports[0]!.emit('connectionstatechange', 'failed');
+      expect(client.getState()).toMatchObject({
+        status: 'idle',
+        error: 'Voice connection lost.',
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(requests.filter(([e]) => e === 'voice:join')).toHaveLength(2);
+      expect(client.getState().status).toBe('connected');
+      client.setActive(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('restarts ICE when a transport disconnects', async () => {
     const { client, requests, responses, transports } = setup();
     responses['voice:restartIce'] = { ok: true, data: { iceParameters: { ufrag: 'x' } } };
     await client.join();
     const restart = vi.fn(() => Promise.resolve());
     (transports[0] as unknown as { restartIce: typeof restart }).restartIce = restart;
-    transports[0]!.emit('connectionstatechange', 'failed');
+    transports[0]!.emit('connectionstatechange', 'disconnected');
     await flush();
     expect(requests).toContainEqual(['voice:restartIce', { transportId: 'send' }]);
     expect(restart).toHaveBeenCalledWith({ iceParameters: { ufrag: 'x' } });
@@ -396,7 +475,7 @@ describe('VoiceClient', () => {
   });
 
   it('turns the camera back on after rejoining', async () => {
-    const { client, responses, server } = setup();
+    const { client, responses } = setup();
     withVideo(responses);
     await client.join();
     await client.startCamera();
@@ -404,10 +483,6 @@ describe('VoiceClient', () => {
     expect(client.getState().cameraOn).toBe(false);
     await client.join();
     expect(client.getState().cameraOn).toBe(true);
-
-    server('voice:ended', { reason: 'replaced' });
-    await client.join();
-    expect(client.getState().cameraOn).toBe(false);
   });
 
   it('receives videos and asks for the size of the largest tile', async () => {

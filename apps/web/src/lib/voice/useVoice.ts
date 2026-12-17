@@ -9,8 +9,6 @@ import {
 
 export interface VoiceController {
   state: VoiceClientState;
-  join: () => void;
-  leave: () => void;
   setSelfMuted: (muted: boolean) => void;
   setDeafened: (deafened: boolean) => void;
   setMode: (mode: TalkMode) => void;
@@ -36,25 +34,6 @@ export interface VideoPolicy {
 /** Holding this key talks in push-to-talk mode. */
 export const PUSH_TO_TALK_CODE = 'KeyV';
 
-const joinedKey = (roomCode: string) => `townsquare.voice.joined.${roomCode}`;
-
-function rememberJoined(roomCode: string, joined: boolean): void {
-  try {
-    if (joined) localStorage.setItem(joinedKey(roomCode), '1');
-    else localStorage.removeItem(joinedKey(roomCode));
-  } catch {
-    // Without storage we simply don't rejoin automatically.
-  }
-}
-
-function wasJoined(roomCode: string): boolean {
-  try {
-    return localStorage.getItem(joinedKey(roomCode)) === '1';
-  } catch {
-    return false;
-  }
-}
-
 function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
@@ -66,11 +45,10 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 /**
- * Voice for one room connection. Rejoins automatically after a reconnect (or reload) if the
- * user was in voice before.
+ * Voice for one room connection: connected whenever the room is (and voice is available),
+ * rejoining automatically after errors.
  */
 export function useVoice(
-  roomCode: string,
   status: ConnectionStatus,
   signal: VoiceSignal,
   available: boolean,
@@ -78,23 +56,17 @@ export function useVoice(
   deps?: VoiceClientDeps,
 ): VoiceController {
   const [client] = useState(() => new VoiceClient(signal, deps));
-  useEffect(() => () => client.dispose(), [client]);
 
   const state = useSyncExternalStore(
     (listener) => client.onChange(listener),
     () => client.getState(),
   );
 
-  useEffect(() => {
-    if (status !== 'connected') {
-      // The server drops our media when the socket goes away.
-      client.teardown();
-      return;
-    }
-    if (available && wasJoined(roomCode) && client.getState().status === 'idle') {
-      void client.join();
-    }
-  }, [client, status, available, roomCode]);
+  // The server drops our media when the socket goes away, so a reconnect starts afresh.
+  const active = status === 'connected' && available;
+  useEffect(() => client.setActive(active), [client, active]);
+  // Not disposed: StrictMode remounts reuse the client, whose signal lives as long as this hook.
+  useEffect(() => () => client.setActive(false), [client]);
 
   const videoUsable = video.available && video.allowed;
   useEffect(() => client.setVideoAllowed(videoUsable), [client, videoUsable]);
@@ -130,14 +102,6 @@ export function useVoice(
   return useMemo(
     () => ({
       state,
-      join: () => {
-        rememberJoined(roomCode, true);
-        void client.join();
-      },
-      leave: () => {
-        rememberJoined(roomCode, false);
-        void client.leave();
-      },
       setSelfMuted: (muted) => client.setSelfMuted(muted),
       setDeafened: (deafened) => client.setDeafened(deafened),
       setMode: (mode) => client.setMode(mode),
@@ -150,6 +114,6 @@ export function useVoice(
       setCameraDevice: (deviceId) => void client.setCameraDevice(deviceId),
       reportTile: (tileId, consumerId, height) => client.reportTile(tileId, consumerId, height),
     }),
-    [client, state, roomCode],
+    [client, state],
   );
 }

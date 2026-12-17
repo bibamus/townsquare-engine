@@ -24,15 +24,20 @@ allowed to hear.
 
 ## Client controls
 
-- **Join voice** asks for microphone access. Without a microphone you can still listen.
+- Everyone in a room is in voice: the client joins automatically when connected and rejoins
+  (with backoff) after errors. Microphone access is asked for on join; without a microphone you
+  can still listen.
 - **Push to talk** (default): hold `V` (ignored while typing) or the "Hold to talk" button.
   **Open mic** transmits continuously. The choice and per-player volumes are remembered.
-- **Mute** / **Deafen**, microphone and speaker selection (where the browser supports it).
-- **Camera** (off by default) with camera selection and a preview, if the server and the
+  Per-player volume sliders are in the **Players** dialog.
+- **Mute**, **Deafen** and **Camera** are buttons in the room toolbar (top right); deafening
+  also mutes the microphone, and unmuting undeafens. The voice
+  panel has microphone and speaker selection (where the browser supports it).
+- **Camera** (off by default) with camera selection, if the server and the
   storyteller allow video. Cameras appear above the seats and, in private channels, as larger
   tiles.
-- After a reload or reconnect the client rejoins voice automatically. Opening voice in a
-  second tab moves it there.
+- A participant can only be connected once: opening the room in a second tab ends the first
+  tab's session (it can take over again with "Use this tab").
 
 ## Configuration
 

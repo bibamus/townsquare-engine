@@ -34,7 +34,6 @@ export interface VoiceServices {
 }
 
 interface VoiceHandlerContext {
-  io: GameServer;
   socket: GameSocket;
   rooms: RoomManager;
   voice: VoiceServices | undefined;
@@ -86,7 +85,7 @@ export function bindVoiceEvents(
 }
 
 export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
-  const { io, socket, rooms, roomCode, playerId, handle, broadcastState } = ctx;
+  const { socket, rooms, roomCode, playerId, handle, broadcastState } = ctx;
 
   const requireMedia = (): VoiceServices => {
     if (!ctx.voice?.media.available) {
@@ -130,16 +129,13 @@ export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
       const { media, turn } = requireMedia();
       rooms.voiceAs(roomCode, playerId);
       const joined = await media.join(roomCode, playerId, socket.id);
-      if (joined.replacedSocketId) {
-        io.to(joined.replacedSocketId).emit('voice:ended', { reason: 'replaced' });
-      }
       const voice = rooms.findVoice(roomCode);
       if (!voice?.has(playerId)) {
         await media.leave(roomCode, playerId, socket.id);
         throw new AppError('PLAYER_NOT_FOUND', 'Player not found');
       }
       voice.setJoined(playerId, true);
-      // A new session (e.g. another tab) starts without a camera.
+      // A new voice session (e.g. a rejoin after an error) starts without a camera.
       voice.setCamera(playerId, false);
       broadcastState(roomCode);
       return {

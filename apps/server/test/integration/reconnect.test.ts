@@ -71,14 +71,16 @@ describe('reconnecting', () => {
     await table.everyone((s) => s.game.phase === 'day', 'day 1');
   });
 
-  it('keeps a player connected while another tab is open', async () => {
+  it('ends the older connection when the room is opened in another tab', async () => {
     const table = await Table.create(ctx.server, NAMES);
     const { st } = table;
     const alice = table.player('Alice');
+    const firstGone = alice.once('disconnect');
     const secondTab = await TestClient.connect(ctx.server.url, 'Alice (tab 2)', alice.session);
-
-    alice.disconnect();
-    // Give the server time to process the disconnect; nothing observable should change.
+    await firstGone;
+    expect(alice.endedReasons).toEqual(['replaced']);
+    expect(secondTab.endedReasons).toEqual([]);
+    // Give the server time to process the disconnect; Alice stays online in the new tab.
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(isConnected(table, 'Alice')(st.state)).toBe(true);
 

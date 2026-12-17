@@ -215,10 +215,12 @@ describe('voice chat', () => {
     await table.st.waitFor((s) => !s.voice.joinedIds.includes(bob.playerId), 'Bob gone');
     await expectHearing(carol, others(table, carol, [alice]));
 
-    // Carol opens a second tab and joins voice there; the first tab's session ends.
+    // Carol opens a second tab, which ends the first one, and joins voice there.
+    const carolGone = carol.once('disconnect');
     const tab = await TestClient.connect(ctx.server.url, 'Carol (tab 2)', carol.session);
+    await carolGone;
+    expect(carol.endedReasons).toEqual(['replaced']);
     await joinVoice(tab);
-    await carol.waitForVoice((c) => c.voiceEnded.includes('replaced'), 'replaced');
     const [dave, erin] = [table.player('Dave'), table.player('Erin')];
     await expectHearing(table.st, ids(carol, dave, erin));
 

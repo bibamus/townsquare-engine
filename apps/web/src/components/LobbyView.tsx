@@ -8,9 +8,20 @@ export interface LobbyViewProps {
   shareUrl: string;
   onLeave: () => void;
   onKick: (playerId: string) => void;
+  /** Per-player voice volumes (0..1); sliders are shown only when provided. */
+  volumes?: Record<string, number>;
+  onVolume?: (playerId: string, volume: number) => void;
 }
 
-export function LobbyView({ state, selfId, shareUrl, onLeave, onKick }: LobbyViewProps) {
+export function LobbyView({
+  state,
+  selfId,
+  shareUrl,
+  onLeave,
+  onKick,
+  volumes,
+  onVolume,
+}: LobbyViewProps) {
   const [copied, setCopied] = useState(false);
   const isStoryteller = state.storytellerId === selfId;
   const playerCount = state.participants.filter((p) => p.role === 'player').length;
@@ -59,6 +70,18 @@ export function LobbyView({ state, selfId, shareUrl, onLeave, onKick }: LobbyVie
                 {p.name}
                 {p.id === selfId && <span className="ml-2 text-xs text-slate-400">(you)</span>}
               </span>
+              {volumes && onVolume && p.id !== selfId && (
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  className="w-20"
+                  aria-label={`Volume of ${p.name}`}
+                  value={volumes[p.id] ?? 1}
+                  onChange={(e) => onVolume(p.id, Number(e.target.value))}
+                />
+              )}
               {p.role === 'storyteller' && (
                 <span className="rounded-full bg-indigo-500/20 px-2 py-0.5 text-xs text-indigo-200">
                   Storyteller

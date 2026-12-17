@@ -177,9 +177,11 @@ describe('voice video', () => {
     await table.st.waitFor((s) => s.voice.cameraIds.join() === bob.playerId, 'Alice left');
     await expectSeeing(table.st, [bob]);
 
+    const bobGone = bob.once('disconnect');
     const tab = await TestClient.connect(ctx.server.url, 'Bob (tab 2)', bob.session);
+    await bobGone;
+    expect(bob.endedReasons).toEqual(['replaced']);
     await joinVoice(tab);
-    await bob.waitForVoice((c) => c.voiceEnded.includes('replaced'), 'replaced');
     await table.st.waitFor((s) => s.voice.cameraIds.length === 0, 'Bob camera off');
     await expectSeeing(table.st, []);
   });

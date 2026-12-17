@@ -49,6 +49,17 @@ export function SetupIcon() {
   );
 }
 
+export function HeadphonesIcon({ off = false }: { off?: boolean }) {
+  return (
+    <Icon>
+      <path d="M4 18v-6a8 8 0 0 1 16 0v6" />
+      <rect x="3" y="14" width="4" height="7" rx="1.5" />
+      <rect x="17" y="14" width="4" height="7" rx="1.5" />
+      {off && <path d="M3 3l18 18" />}
+    </Icon>
+  );
+}
+
 export function CameraIcon({ off = false }: { off?: boolean }) {
   return (
     <Icon>

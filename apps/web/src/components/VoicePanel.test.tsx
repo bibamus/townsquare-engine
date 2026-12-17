@@ -56,8 +56,6 @@ function controller(state: Partial<VoiceClientState> = {}): VoiceController {
       videos: [],
       ...state,
     },
-    join: vi.fn(),
-    leave: vi.fn(),
     setSelfMuted: vi.fn(),
     setDeafened: vi.fn(),
     setMode: vi.fn(),
@@ -93,22 +91,21 @@ const settle = () => act(() => Promise.resolve());
 const channels = () => screen.getByRole('list', { name: 'Voice channels' });
 
 describe('VoicePanel', () => {
-  it('joins and leaves voice', () => {
-    const idle = controller();
+  it('connects automatically and offers the voice controls', () => {
+    const connecting = controller({ status: 'connecting' });
     const { rerender } = render(
-      <VoicePanel state={roomState()} selfId="a" controller={idle} actions={actions()} />,
+      <VoicePanel state={roomState()} selfId="a" controller={connecting} actions={actions()} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Join voice' }));
-    expect(idle.join).toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toBe('Connecting to voice…');
+    expect(screen.queryByRole('button', { name: /voice/i })).toBeNull();
 
     const connected = controller({ status: 'connected' });
     rerender(
       <VoicePanel state={roomState()} selfId="a" controller={connected} actions={actions()} />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Mute' }));
-    expect(connected.setSelfMuted).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Deafen' }));
-    expect(connected.setDeafened).toHaveBeenCalledWith(true);
+    expect(screen.queryByText('Connecting to voice…')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mute' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Deafen' })).toBeNull();
     fireEvent.change(screen.getByLabelText('Talk mode'), { target: { value: 'open' } });
     expect(connected.setMode).toHaveBeenCalledWith('open');
 
@@ -117,9 +114,6 @@ describe('VoicePanel', () => {
     expect(connected.setPushing).toHaveBeenLastCalledWith(true);
     fireEvent.pointerUp(hold);
     expect(connected.setPushing).toHaveBeenLastCalledWith(false);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Leave voice' }));
-    expect(connected.leave).toHaveBeenCalled();
   });
 
   it('explains when voice is not available', () => {
@@ -132,7 +126,7 @@ describe('VoicePanel', () => {
       />,
     );
     expect(screen.getByText(/not enabled on this server/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Join voice' })).toBeNull();
+    expect(screen.queryByText('Connecting to voice…')).toBeNull();
   });
 
   it('shows who is speaking, muted and not connected', () => {
@@ -148,8 +142,7 @@ describe('VoicePanel', () => {
     expect(within(square).getByText(/Bob/).textContent).toContain('(speaking)');
     expect(within(square).getByText(/Bob/).textContent).toContain('🔇');
     expect(within(square).getByText(/Cara/).textContent).toContain('not in voice');
-    expect(screen.getByLabelText('Volume of Bob')).toBeTruthy();
-    expect(screen.queryByLabelText('Volume of Cara')).toBeNull();
+    expect(screen.queryByLabelText('Volume of Bob')).toBeNull();
   });
 
   it('lets players invite, answer invites and return to the square', async () => {
@@ -299,8 +292,8 @@ describe('VoicePanel', () => {
         actions={actions()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Turn camera on' }));
-    expect(off.startCamera).toHaveBeenCalled();
+    // The camera is toggled from the room toolbar, the panel only picks the device.
+    expect(screen.queryByRole('button', { name: /camera/ })).toBeNull();
     expect(screen.getByText('· camera', { exact: false })).toBeTruthy();
 
     const on = controller({ ...live, cameraOn: true });
@@ -312,8 +305,7 @@ describe('VoicePanel', () => {
         actions={actions()}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Turn camera off' }));
-    expect(on.stopCamera).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /camera/ })).toBeNull();
 
     rerender(
       <VoicePanel

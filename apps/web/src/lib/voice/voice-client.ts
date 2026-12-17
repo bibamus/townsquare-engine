@@ -83,6 +83,9 @@ interface Settings {
 }
 
 const SETTINGS_KEY = 'townsquare.voice.settings';
+/** Rejoin delays after errors: doubling from the base up to the maximum. */
+const RETRY_BASE_MS = 1000;
+const RETRY_MAX_MS = 30_000;
 
 function loadSettings(): Settings {
   try {
@@ -186,6 +189,10 @@ export class VoiceClient {
   private pendingConsumers: VoiceConsumerInfo[] = [];
   /** Bumped on every join / teardown so stale async work can bail out. */
   private session = 0;
+  /** Voice should be connected: join, and rejoin after errors. */
+  private active = false;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private retries = 0;
   private settings: Settings;
   private readonly deps: Required<VoiceClientDeps>;
 
@@ -238,16 +245,7 @@ export class VoiceClient {
       signal.subscribe('voice:consumer', (info) => void this.onConsumer(info)),
       signal.subscribe('voice:consumerClosed', ({ consumerId }) => this.closeReceiver(consumerId)),
       signal.subscribe('voice:speaking', ({ playerIds }) => this.update({ speaking: playerIds })),
-      signal.subscribe('voice:ended', ({ reason }) => {
-        this.cameraWanted = false;
-        this.teardown();
-        this.update({
-          error:
-            reason === 'replaced'
-              ? 'Voice was opened in another tab.'
-              : 'The voice server is unavailable.',
-        });
-      }),
+      signal.subscribe('voice:ended', () => this.fail('The voice server is unavailable.')),
     );
   }
 
@@ -260,7 +258,20 @@ export class VoiceClient {
     return () => this.listeners.delete(listener);
   }
 
-  /** Connect to voice. Resolves once connected (or failed: see `state.error`). */
+  /**
+   * While active, voice stays connected: it joins right away and rejoins (with backoff) after
+   * errors. Deactivating drops all local media; the server cleans up when the socket goes away.
+   */
+  setActive(active: boolean): void {
+    if (active === this.active) return;
+    this.active = active;
+    this.retries = 0;
+    this.cancelRetry();
+    if (active) void this.join();
+    else this.teardown();
+  }
+
+  /** Connect to voice once. Resolves once connected (or failed: see `state.error`). */
   async join(): Promise<void> {
     if (this.state.status !== 'idle') return;
     const session = ++this.session;
@@ -296,6 +307,7 @@ export class VoiceClient {
 
       await this.request('voice:ready', { rtpCapabilities: device.rtpCapabilities });
       if (session !== this.session) return;
+      this.retries = 0;
       this.update({ status: 'connected' });
 
       const pending = this.pendingConsumers;
@@ -307,18 +319,27 @@ export class VoiceClient {
       if (session === this.session && this.cameraWanted) await this.startCamera();
     } catch (error) {
       if (session !== this.session) return;
-      const message = error instanceof Error ? error.message : 'Could not connect to voice';
-      this.teardown();
-      this.update({ error: message });
+      this.fail(error instanceof Error ? error.message : 'Could not connect to voice');
       void this.signal.request('voice:leave');
     }
   }
 
-  async leave(): Promise<void> {
-    this.cameraWanted = false;
-    const wasActive = this.state.status !== 'idle';
+  /** Drops the voice session after an error and, while active, schedules a rejoin. */
+  private fail(message: string): void {
     this.teardown();
-    if (wasActive) await this.signal.request('voice:leave');
+    this.update({ error: message });
+    if (!this.active || this.retryTimer) return;
+    const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** this.retries);
+    this.retries++;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (this.active) void this.join();
+    }, delay);
+  }
+
+  private cancelRetry(): void {
+    clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
   }
 
   /** Drop all local media (e.g. after the socket disconnected); the server cleans up itself. */
@@ -349,21 +370,27 @@ export class VoiceClient {
   }
 
   dispose(): void {
+    this.active = false;
+    this.cancelRetry();
     this.teardown();
     for (const off of this.unsubscribe) off();
     this.listeners.clear();
   }
 
   setSelfMuted(selfMuted: boolean): void {
+    // Unmuting while deafened also undeafens: deafened users never transmit.
+    if (!selfMuted && this.state.deafened) this.setDeafened(false);
     this.update({ selfMuted });
     void this.applyTransmit();
   }
 
+  /** Silences everything we receive and mutes the microphone. */
   setDeafened(deafened: boolean): void {
     this.update({ deafened });
     for (const receiver of this.receivers.values()) {
       if (receiver.audio) receiver.audio.muted = deafened;
     }
+    void this.applyTransmit();
   }
 
   setMode(mode: TalkMode): void {
@@ -585,8 +612,8 @@ export class VoiceClient {
   }
 
   private wantsTransmit(): boolean {
-    const { selfMuted, mode, pushing } = this.state;
-    return !selfMuted && (mode === 'open' || pushing);
+    const { selfMuted, deafened, mode, pushing } = this.state;
+    return !selfMuted && !deafened && (mode === 'open' || pushing);
   }
 
   private async applyTransmit(): Promise<void> {
@@ -676,8 +703,19 @@ export class VoiceClient {
     if (this.state.outputDeviceId) {
       await audio.setSinkId?.(this.state.outputDeviceId).catch(() => undefined);
     }
-    // Autoplay can be blocked until the user interacts; joining voice is a click, so this is rare.
-    audio.play().catch(() => undefined);
+    // Autoplay may be blocked until the user interacts with the page (e.g. right after a reload).
+    audio.play().catch(() => this.playOnInteraction(audio));
+  }
+
+  private playOnInteraction(audio: AudioSink): void {
+    if (typeof window === 'undefined') return;
+    const play = () => {
+      window.removeEventListener('pointerdown', play, true);
+      window.removeEventListener('keydown', play, true);
+      if (audio.srcObject) audio.play().catch(() => undefined);
+    };
+    window.addEventListener('pointerdown', play, true);
+    window.addEventListener('keydown', play, true);
   }
 
   private closeReceiver(consumerId: string, notify = true): void {
@@ -725,7 +763,8 @@ export class VoiceClient {
     });
     transport.on('connectionstatechange', (state) => {
       if (session !== this.session) return;
-      if (state === 'failed' || state === 'disconnected') void this.restartIce(transport, session);
+      if (state === 'disconnected') void this.restartIce(transport, session);
+      else if (state === 'failed') this.fail('Voice connection lost.');
     });
   }
 
@@ -737,7 +776,7 @@ export class VoiceClient {
       if (session !== this.session || transport.closed) return;
       await transport.restartIce({ iceParameters: iceParameters as types.IceParameters });
     } catch {
-      if (session === this.session) this.update({ error: 'Voice connection lost.' });
+      if (session === this.session) this.fail('Voice connection lost.');
     }
   }
 
