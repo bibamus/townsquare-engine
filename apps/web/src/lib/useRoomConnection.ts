@@ -51,7 +51,7 @@ export interface VoiceActions {
   setMuted: (playerId: string, muted: boolean) => Promise<AckResponse>;
   muteAll: (muted: boolean) => Promise<AckResponse>;
   returnAll: () => Promise<AckResponse>;
-  setWhispersAllowed: (allowed: boolean) => Promise<AckResponse>;
+  setPrivateCallsAllowed: (allowed: boolean) => Promise<AckResponse>;
   setVideoAllowed: (allowed: boolean) => Promise<AckResponse>;
 }
 
@@ -278,7 +278,7 @@ export function useRoomConnection(
       setMuted: (playerId, muted) => emit('voice:setMuted', { playerId, muted }),
       muteAll: (muted) => emit('voice:muteAll', { muted }),
       returnAll: () => emit('voice:returnAll'),
-      setWhispersAllowed: (allowed) => emit('voice:setWhispersAllowed', { allowed }),
+      setPrivateCallsAllowed: (allowed) => emit('voice:setPrivateCallsAllowed', { allowed }),
       setVideoAllowed: (allowed) => emit('voice:setVideoAllowed', { allowed }),
     }),
     [emit],

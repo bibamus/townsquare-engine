@@ -49,7 +49,7 @@ players and the storyteller.
 - [ ] Onboarding: join flow with mic check and device picker before entering the room
 - [ ] Short in-app help for nominating, voting and whispering
 - [ ] Optional sounds and browser notifications (nominated, private info received, vote
-      reaches you, whisper invite)
+      reaches you, private call request)
 
 ### Accessibility
 

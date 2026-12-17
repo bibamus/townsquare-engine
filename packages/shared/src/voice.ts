@@ -2,15 +2,16 @@
 export const SQUARE_CHANNEL_ID = 'square';
 /** The storyteller's private channel (1:1 or a small group, e.g. at night). */
 export const STORYTELLER_CHANNEL_ID = 'storyteller';
-/** Whisper channel IDs start with this prefix. */
-export const WHISPER_CHANNEL_PREFIX = 'w-';
+/** Private call channel IDs start with this prefix. */
+export const PRIVATE_CALL_CHANNEL_PREFIX = 'call-';
 
-export type VoiceChannelKind = 'square' | 'storyteller' | 'whisper';
+/** `call`: a private call between players (text messages to one person are whispers). */
+export type VoiceChannelKind = 'square' | 'storyteller' | 'call';
 
 export function voiceChannelKind(channelId: string): VoiceChannelKind {
   if (channelId === SQUARE_CHANNEL_ID) return 'square';
   if (channelId === STORYTELLER_CHANNEL_ID) return 'storyteller';
-  return 'whisper';
+  return 'call';
 }
 
 export interface VoiceChannelView {
@@ -20,7 +21,7 @@ export interface VoiceChannelView {
   memberIds: string[];
 }
 
-/** A pending request to join a private whisper conversation. */
+/** A pending request to join a private call. */
 export interface VoiceInviteView {
   id: string;
   fromId: string;
@@ -30,13 +31,12 @@ export interface VoiceInviteView {
 export interface VoiceView {
   /** The voice server is running; without it only the channel bookkeeping works. */
   available: boolean;
-  /** The square first, then the storyteller channel and whispers. */
+  /** The square first, then the storyteller channel and private calls. */
   channels: VoiceChannelView[];
   /** Players: invites they sent or received. Storyteller: every invite. */
   invites: VoiceInviteView[];
-  whispersAllowed: boolean;
-  /** Night: players in the square can neither talk nor hear each other (only the storyteller). */
-  squareMuted: boolean;
+  /** The storyteller allows private calls (they are never possible at night). */
+  privateCallsAllowed: boolean;
   /** Participants muted by the storyteller. */
   mutedIds: string[];
   /** Participants currently connected to voice. */
@@ -53,7 +53,6 @@ export interface VoiceRules {
   storytellerId: string;
   channelOf(participantId: string): string | undefined;
   isMuted(participantId: string): boolean;
-  squareMuted: boolean;
 }
 
 /**
@@ -65,21 +64,17 @@ export function canHearInVoice(rules: VoiceRules, listenerId: string, speakerId:
   const channel = rules.channelOf(speakerId);
   if (channel === undefined || channel !== rules.channelOf(listenerId)) return false;
   if (speakerId === rules.storytellerId) return true;
-  if (rules.isMuted(speakerId)) return false;
-  return !(channel === SQUARE_CHANNEL_ID && rules.squareMuted);
+  return !rules.isMuted(speakerId);
 }
 
 /**
  * Whether `viewerId` may see the camera of `senderId`: the same channel rules as audio, except
- * that a storyteller mute only silences the microphone. The square at night stays dark between
- * players.
+ * that a storyteller mute only silences the microphone.
  */
 export function canSeeInVoice(rules: VoiceRules, viewerId: string, senderId: string): boolean {
   if (viewerId === senderId) return false;
   const channel = rules.channelOf(senderId);
-  if (channel === undefined || channel !== rules.channelOf(viewerId)) return false;
-  if (senderId === rules.storytellerId) return true;
-  return !(channel === SQUARE_CHANNEL_ID && rules.squareMuted);
+  return channel !== undefined && channel === rules.channelOf(viewerId);
 }
 
 /** {@link VoiceRules} as seen by a client. */
@@ -93,7 +88,6 @@ export function voiceRulesFromView(view: VoiceView, storytellerId: string): Voic
     storytellerId,
     channelOf: (id) => channels.get(id),
     isMuted: (id) => muted.has(id),
-    squareMuted: view.squareMuted,
   };
 }
 

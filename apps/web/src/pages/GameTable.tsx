@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { SQUARE_CHANNEL_ID, type RoomState } from '@townsquare/shared';
+import { SQUARE_CHANNEL_ID, type RoomState, type SeatView } from '@townsquare/shared';
 import { ChatPanel, chatCounts } from '../components/ChatPanel.js';
 import { DayPanel } from '../components/DayPanel.js';
 import { GamePanel, NightOrderPanel } from '../components/GamePanel.js';
@@ -15,6 +15,7 @@ import { Dialog, IconButton, SideRail, type RailItem } from '../components/ui.js
 import { VideoTile } from '../components/VideoTile.js';
 import { VoicePanel } from '../components/VoicePanel.js';
 import { phaseLabel } from '../lib/game.js';
+import { privateCallMenu } from '../lib/privateCallMenu.js';
 import type { ConnectionStatus, RoomConnection } from '../lib/useRoomConnection.js';
 import { useChanged, useUnread } from '../lib/useUnread.js';
 import type { VoiceController } from '../lib/voice/useVoice.js';
@@ -124,7 +125,7 @@ export function GameTable({
     {
       id: 'voice',
       label: 'Voice',
-      badges: [{ count: invites, label: 'whisper invites', tone: 'violet' }],
+      badges: [{ count: invites, label: 'private call requests', tone: 'violet' }],
       content: (
         <VoicePanel state={state} selfId={selfId} controller={voice} actions={connection.voice} />
       ),
@@ -237,6 +238,9 @@ export function GameTable({
   const seatedIds = new Set(setup.seats.map((s) => s.playerId));
   const ownChannel = state.voice.channels.find((c) => c.memberIds.includes(selfId));
   const inPrivate = ownChannel !== undefined && ownChannel.id !== SQUARE_CHANNEL_ID;
+  const seatMenu = (seat: SeatView) =>
+    privateCallMenu(state, selfId, seat.playerId, connection.voice, onResult);
+
   // People without a camera get a placeholder of the same size, so the layout never shifts.
   const tileClass = 'aspect-square w-36 rounded-lg border border-slate-700';
   const placeholder = (label: string): ReactNode => (
@@ -275,7 +279,7 @@ export function GameTable({
       placeholder(`No camera from ${name}`)
     );
   };
-  // Larger tiles for whoever has no seat (e.g. the storyteller) and, in a whisper or with the
+  // Larger tiles for whoever has no seat (e.g. the storyteller) and, in a private call or with the
   // storyteller, for everyone in the conversation.
   // The storyteller's camera always sits in the top left corner instead.
   const stageVideos = voice.state.videos.filter(
@@ -335,6 +339,7 @@ export function GameTable({
                     }
                   : undefined
               }
+              seatMenu={seatMenu}
               onSetHand={isStoryteller ? undefined : (raised) => connection.game.setHand(raised)}
               onResult={onResult}
             />

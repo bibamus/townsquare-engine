@@ -8,18 +8,26 @@ allowed to hear.
 
 ## Channels
 
-| Channel         | Who is in it                                    | Notes                                     |
-| --------------- | ----------------------------------------------- | ----------------------------------------- |
-| Town square     | Everyone by default                             | Silent between players at night           |
-| Storyteller     | Players the storyteller talks to privately      | Opened by "Talk" / closed by "Release"    |
-| Whisper (`w-…`) | Players who accepted a whisper invite (max. 8)  | Disabled at night or by the storyteller   |
+| Channel                 | Who is in it                                      | Notes                                     |
+| ----------------------- | ------------------------------------------------- | ----------------------------------------- |
+| Town square             | Everyone by default                               | Open day and night                        |
+| Storyteller             | Players the storyteller talks to privately        | Opened by "Talk" / closed by "Release"    |
+| Private call (`call-…`) | Players who accepted a private call request | Not possible at night; can be turned off by the storyteller |
+
+A *private call* is voice; a *whisper* is a text message to one participant (see the chat).
 
 - The storyteller hears and can be heard in their own channel (the square by default) and
   sees speaking indicators for everyone.
 - Players see speaking indicators only for people they can hear.
-- Whisper membership is public (everyone sees who walked away to talk), content is not.
+- Private call membership is public (everyone sees who walked away to talk), content is not.
+- Players request a private call by clicking another player's seat on the town square.
+  While in a call, the same menu invites that player into your call.
+  The seat menu (or the voice panel) also accepts, declines or cancels pending requests.
+- At night the square stays open so players can keep talking. Private calls are not
+  possible and close when night falls. The storyteller can still pull players into their
+  own channel.
 - The storyteller can mute players, move them between channels, send everyone back to the
-  square and allow or forbid whispers and video. A mute silences the microphone, not the
+  square and allow or forbid private calls and video. A mute silences the microphone, not the
   camera.
 
 ## Client controls

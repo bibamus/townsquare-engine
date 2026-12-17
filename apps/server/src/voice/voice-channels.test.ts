@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VoiceChannels, WHISPER_MAX_MEMBERS } from './voice-channels.js';
+import { VoiceChannels } from './voice-channels.js';
 
 const ST = 'st';
 
@@ -13,7 +13,7 @@ function channels(voice: VoiceChannels) {
   return Object.fromEntries(voice.view(ST, true, true).channels.map((c) => [c.id, c.memberIds]));
 }
 
-function whisper(voice: VoiceChannels, from: string, to: string) {
+function call(voice: VoiceChannels, from: string, to: string) {
   const [invite] = voice.invite(from, [to]);
   voice.respondToInvite(to, invite!.id, true);
 }
@@ -27,11 +27,11 @@ describe('VoiceChannels', () => {
     expect(voice.canHear('a', 'a')).toBe(false);
   });
 
-  it('creates a whisper when an invite is accepted', () => {
+  it('creates a private call when an invite is accepted', () => {
     const voice = setup();
-    whisper(voice, 'a', 'b');
+    call(voice, 'a', 'b');
     const view = voice.view(ST, true, true);
-    const w = view.channels.find((c) => c.kind === 'whisper');
+    const w = view.channels.find((c) => c.kind === 'call');
     expect(w?.memberIds).toEqual(['a', 'b']);
     expect(view.invites).toEqual([]);
     expect(voice.canHear('a', 'b')).toBe(true);
@@ -40,11 +40,11 @@ describe('VoiceChannels', () => {
     expect(voice.canHear(ST, 'a')).toBe(false);
   });
 
-  it('adds invitees to the inviter’s whisper and closes it when one member is left', () => {
+  it('adds invitees to the inviter’s call and closes it when one member is left', () => {
     const voice = setup();
-    whisper(voice, 'a', 'b');
-    whisper(voice, 'b', 'c');
-    const w = voice.view(ST, true, true).channels.find((c) => c.kind === 'whisper')!;
+    call(voice, 'a', 'b');
+    call(voice, 'b', 'c');
+    const w = voice.view(ST, true, true).channels.find((c) => c.kind === 'call')!;
     expect(w.memberIds).toEqual(['a', 'b', 'c']);
     voice.returnToSquare('a');
     voice.returnToSquare('b');
@@ -78,18 +78,17 @@ describe('VoiceChannels', () => {
     expect(() => voice.invite('a', [ST])).toThrow();
     expect(() => voice.invite('a', ['a'])).toThrow();
     expect(() => voice.invite('a', ['zz'])).toThrow('Player not found');
-    voice.setWhispersAllowed(false);
-    expect(() => voice.invite('a', ['b'])).toThrow('turned off whispers');
+    voice.setPrivateCallsAllowed(false);
+    expect(() => voice.invite('a', ['b'])).toThrow('turned off private calls');
   });
 
-  it('limits whisper size', () => {
-    const players = Array.from({ length: WHISPER_MAX_MEMBERS + 1 }, (_, i) => `p${i}`);
+  it('has no limit on private call size', () => {
+    const players = Array.from({ length: 20 }, (_, i) => `p${i}`);
     const voice = setup(players);
-    for (let i = 1; i < WHISPER_MAX_MEMBERS; i++) whisper(voice, 'p0', `p${i}`);
-    const [invite] = voice.invite('p0', [`p${WHISPER_MAX_MEMBERS}`]);
-    expect(() => voice.respondToInvite(`p${WHISPER_MAX_MEMBERS}`, invite!.id, true)).toThrow(
-      'full',
-    );
+    for (let i = 1; i < players.length; i++) call(voice, 'p0', `p${i}`);
+    expect(
+      voice.view(ST, true, true).channels.find((c) => c.kind === 'call')?.memberIds,
+    ).toHaveLength(20);
   });
 
   it('lets the storyteller talk privately, move and return players', () => {
@@ -110,13 +109,13 @@ describe('VoiceChannels', () => {
     expect(channels(voice)).toEqual({ square: [ST, 'a', 'b', 'c', 'd'] });
   });
 
-  it('moves players into whispers and returns everyone', () => {
+  it('moves players into private calls and returns everyone', () => {
     const voice = setup();
-    whisper(voice, 'a', 'b');
-    const w = voice.view(ST, true, true).channels.find((c) => c.kind === 'whisper')!;
+    call(voice, 'a', 'b');
+    const w = voice.view(ST, true, true).channels.find((c) => c.kind === 'call')!;
     voice.move('c', w.id);
     expect(channels(voice)[w.id]).toEqual(['a', 'b', 'c']);
-    expect(() => voice.move('c', 'w-nope')).toThrow('not found');
+    expect(() => voice.move('c', 'call-nope')).toThrow('not found');
     expect(() => voice.move(ST, 'square')).toThrow();
     voice.talk(['d']);
     voice.returnAll();
@@ -136,16 +135,15 @@ describe('VoiceChannels', () => {
     expect(voice.view(ST, true, true).mutedIds).toEqual([]);
   });
 
-  it('silences the square at night and closes whispers', () => {
+  it('keeps the square open at night but closes and blocks private calls', () => {
     const voice = setup();
-    whisper(voice, 'a', 'b');
+    call(voice, 'a', 'b');
     voice.invite('c', ['d']);
     voice.setPhase('night');
     const view = voice.view(ST, true, true);
-    expect(view.squareMuted).toBe(true);
     expect(view.invites).toEqual([]);
     expect(channels(voice)).toEqual({ square: [ST, 'a', 'b', 'c', 'd'] });
-    expect(voice.canHear('a', 'b')).toBe(false);
+    expect(voice.canHear('a', 'b')).toBe(true);
     expect(voice.canHear('a', ST)).toBe(true);
     expect(() => voice.invite('a', ['b'])).toThrow('night');
 
@@ -153,15 +151,18 @@ describe('VoiceChannels', () => {
     expect(voice.canHear('a', ST)).toBe(true);
     expect(voice.canHear(ST, 'a')).toBe(true);
     expect(voice.canHear('b', ST)).toBe(false);
+    expect(voice.canHear('b', 'c')).toBe(true);
 
     voice.setPhase('day');
     expect(channels(voice)).toEqual({ square: [ST, 'a', 'b', 'c', 'd'] });
     expect(voice.canHear('a', 'b')).toBe(true);
+    call(voice, 'a', 'b');
+    expect(voice.canHear('c', 'a')).toBe(false);
   });
 
   it('cleans up when participants leave', () => {
     const voice = setup();
-    whisper(voice, 'a', 'b');
+    call(voice, 'a', 'b');
     voice.invite('c', ['d']);
     voice.setJoined('a', true);
     voice.removeParticipant('a');
@@ -195,13 +196,13 @@ describe('VoiceChannels', () => {
     expect(voice.canHear('b', 'a')).toBe(false);
     expect(voice.canSee('b', 'a')).toBe(true);
     expect(voice.canSee('a', 'a')).toBe(false);
-    whisper(voice, 'a', 'b');
+    call(voice, 'a', 'b');
     expect(voice.canSee('c', 'a')).toBe(false);
     expect(voice.canSee('b', 'a')).toBe(true);
     voice.returnAll();
 
     voice.setPhase('night');
-    expect(voice.canSee('b', 'a')).toBe(false);
+    expect(voice.canSee('b', 'a')).toBe(true);
     expect(voice.canSee('a', ST)).toBe(true);
     voice.setPhase('day');
 

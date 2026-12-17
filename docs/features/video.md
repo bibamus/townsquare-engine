@@ -20,7 +20,7 @@ channel rules: you only see who you could also hear.
   the same size when there is no video, so the layout never changes. The town square shows tiles above the seats. The
   storyteller's camera sits in the top left corner, above the identity card. Larger tiles at the
   bottom of the screen show other people without a seat and
-  everyone in a whisper or storyteller channel.
+  everyone in a private call or storyteller channel.
 - Cameras send three simulcast layers (1/4, 1/2 and full resolution, up to 640×360,
   sharing `VIDEO_MAX_BITRATE`). Each client reports the size of its tiles
   (`voice:setVideoTile`); the server forwards the smallest layer that fills the largest tile
@@ -32,7 +32,7 @@ channel rules: you only see who you could also hear.
 
 Audio-only voice is light. Video is not: with 20 participants in the town square, each
 receiving 19 small-layer streams at ~100 kbit/s, the server sends about 40 Mbit/s and
-receives up to 20 × `VIDEO_MAX_BITRATE`. Larger tiles in whispers use higher layers, and
+receives up to 20 × `VIDEO_MAX_BITRATE`. Larger tiles in private calls use higher layers, and
 TURN relaying doubles the traffic for relayed players. There is no room-size cap for
 video; lower `VIDEO_MAX_BITRATE` or set `VIDEO_ENABLED=false` on small servers (see
 [self-hosting.md](../self-hosting.md)).

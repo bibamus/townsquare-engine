@@ -134,7 +134,7 @@ export const voiceTalkPayloadSchema = z.object({ playerIds: z.array(idSchema).ma
 export const voiceMovePayloadSchema = z.object({ playerId: idSchema, channelId: idSchema });
 export const voiceSetMutedPayloadSchema = z.object({ playerId: idSchema, muted: z.boolean() });
 export const voiceMuteAllPayloadSchema = z.object({ muted: z.boolean() });
-export const voiceSetWhispersAllowedPayloadSchema = z.object({ allowed: z.boolean() });
+export const voiceSetPrivateCallsAllowedPayloadSchema = z.object({ allowed: z.boolean() });
 export const voiceSetVideoAllowedPayloadSchema = z.object({ allowed: z.boolean() });
 
 export type VoiceReadyPayload = z.infer<typeof voiceReadyPayloadSchema>;
@@ -295,24 +295,25 @@ export interface ClientToServerEvents {
   'voice:leave': (ack: Ack) => void;
 
   // Voice channels — players.
-  /** Invite players to a private whisper (into the own whisper, if in one). */
+  /** Invite players to a private call (into the own call, if in one). */
   'voice:invite': (payload: VoiceInvitePayload, ack: Ack) => void;
   'voice:respondInvite': (payload: VoiceRespondInvitePayload, ack: Ack) => void;
   'voice:cancelInvite': (payload: { inviteId: string }, ack: Ack) => void;
-  /** Leave a whisper / the storyteller channel. */
+  /** Leave a private call / the storyteller channel. */
   'voice:returnToSquare': (ack: Ack) => void;
 
   // Voice channels — storyteller only.
   /** Talk privately to these players (replaces the group; `[]` returns to the square). */
   'voice:talk': (payload: VoiceTalkPayload, ack: Ack) => void;
-  /** Move a player to the square, the storyteller channel or an existing whisper. */
+  /** Move a player to the square, the storyteller channel or an existing private call. */
   'voice:move': (payload: VoiceMovePayload, ack: Ack) => void;
   'voice:setMuted': (payload: VoiceSetMutedPayload, ack: Ack) => void;
   /** Mute / unmute every player. */
   'voice:muteAll': (payload: { muted: boolean }, ack: Ack) => void;
-  /** Close every whisper and the storyteller channel. */
+  /** Close every private call and the storyteller channel. */
   'voice:returnAll': (ack: Ack) => void;
-  'voice:setWhispersAllowed': (payload: { allowed: boolean }, ack: Ack) => void;
+  /** Allow / forbid private calls; forbidding closes every open call. */
+  'voice:setPrivateCallsAllowed': (payload: { allowed: boolean }, ack: Ack) => void;
   /** Allow / forbid cameras in the room; forbidding turns every camera off. */
   'voice:setVideoAllowed': (payload: { allowed: boolean }, ack: Ack) => void;
 }

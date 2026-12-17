@@ -23,7 +23,7 @@ const smallButton = 'px-2 py-1 text-xs';
 export function channelLabel(channel: VoiceChannelView, index: number): string {
   if (channel.id === SQUARE_CHANNEL_ID) return 'Town square';
   if (channel.id === STORYTELLER_CHANNEL_ID) return 'With the storyteller';
-  return `Whisper ${index}`;
+  return `Private call ${index}`;
 }
 
 function useAudioDevices(enabled: boolean) {
@@ -51,7 +51,7 @@ function useAudioDevices(enabled: boolean) {
   };
 }
 
-/** Voice chat: connection, own controls, channels, whispers and storyteller moderation. */
+/** Voice chat: connection, own controls, channels, private calls and storyteller moderation. */
 export function VoicePanel({ state, selfId, controller, actions }: VoicePanelProps) {
   const { voice } = state;
   const isStoryteller = state.storytellerId === selfId;
@@ -60,7 +60,6 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
   const [error, setError] = useState<string>();
   const onResult = (res: AckResponse) => setError(res.ok ? undefined : res.error.message);
   const { busy, run } = useAction(onResult);
-  const [picked, setPicked] = useState<string[]>([]);
   const { inputs, outputs, cameras } = useAudioDevices(connected);
   const videoOffered = connected && client.videoSupported && voice.videoAvailable;
   const cameraIds = new Set(voice.cameraIds);
@@ -71,7 +70,7 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
   const muted = new Set(voice.mutedIds);
   const speaking = new Set(client.speaking);
   const own = voice.channels.find((c) => c.memberIds.includes(selfId));
-  const whispers = voice.channels.filter((c) => c.kind === 'whisper');
+  const calls = voice.channels.filter((c) => c.kind === 'call');
   const storytellerChannel = voice.channels.find((c) => c.id === STORYTELLER_CHANNEL_ID);
   const privateIds = new Set(storytellerChannel?.memberIds ?? []);
 
@@ -81,13 +80,9 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
     ? voice.invites.filter((i) => i.toId !== selfId && i.fromId !== selfId)
     : [];
 
-  const invitable = state.participants.filter(
-    (p) => p.id !== selfId && p.id !== state.storytellerId,
-  );
-  const pickedValid = picked.filter((id) => invitable.some((p) => p.id === id));
-  const canWhisper = !isStoryteller && voice.whispersAllowed && !voice.squareMuted;
+  const isNight = state.game.phase === 'night';
 
-  const channelIndex = (channel: VoiceChannelView) => whispers.indexOf(channel) + 1;
+  const channelIndex = (channel: VoiceChannelView) => calls.indexOf(channel) + 1;
 
   return (
     <section className={panelClass} aria-label="Voice">
@@ -141,10 +136,6 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
                 ? 'Your microphone is on.'
                 : 'Your microphone is off.'}
             {muted.has(selfId) && ' The storyteller muted you.'}
-            {!isStoryteller &&
-              voice.squareMuted &&
-              own?.id === SQUARE_CHANNEL_ID &&
-              ' It is night: the square is silent.'}
           </p>
           {(inputs.length > 1 || outputs.length > 1) && (
             <div className="flex flex-wrap gap-2">
@@ -219,11 +210,11 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
       )}
 
       {incoming.length > 0 && (
-        <ul aria-label="Whisper invites" className="flex flex-col gap-1 text-sm">
+        <ul aria-label="Private call requests" className="flex flex-col gap-1 text-sm">
           {incoming.map((invite) => (
             <li key={invite.id} className="flex flex-wrap items-center gap-2">
               <span className="flex-1 text-slate-200">
-                {nameOf(invite.fromId)} wants to talk privately.
+                {nameOf(invite.fromId)} asks for a private call.
               </span>
               <Button
                 className={smallButton}
@@ -245,13 +236,13 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
         </ul>
       )}
       {(outgoing.length > 0 || otherInvites.length > 0) && (
-        <ul aria-label="Pending invites" className="flex flex-col gap-1 text-xs text-slate-400">
+        <ul aria-label="Pending requests" className="flex flex-col gap-1 text-xs text-slate-400">
           {[...outgoing, ...otherInvites].map((invite) => (
             <li key={invite.id} className="flex items-center gap-2">
               <span className="flex-1">
                 {invite.fromId === selfId
                   ? `Waiting for ${nameOf(invite.toId)}…`
-                  : `${nameOf(invite.fromId)} invited ${nameOf(invite.toId)}`}
+                  : `${nameOf(invite.fromId)} asked ${nameOf(invite.toId)}`}
               </span>
               {invite.fromId === selfId && (
                 <Button
@@ -275,9 +266,6 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
             <li key={channel.id} aria-label={label}>
               <h3 className="text-xs font-semibold text-slate-300">
                 {label}
-                {channel.id === SQUARE_CHANNEL_ID && voice.squareMuted && (
-                  <span className="ml-1 font-normal text-slate-500">(night: silent)</span>
-                )}
                 {own?.id === channel.id && (
                   <span className="ml-1 font-normal text-indigo-300">· you are here</span>
                 )}
@@ -315,7 +303,7 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
                         playerId={id}
                         name={nameOf(id)}
                         channelId={channel.id}
-                        whispers={whispers}
+                        calls={calls}
                         muted={muted.has(id)}
                         isPrivate={privateIds.has(id)}
                         busy={busy}
@@ -340,42 +328,16 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
         })}
       </ol>
 
-      {canWhisper && invitable.length > 0 && (
-        <fieldset className="flex flex-col gap-1 rounded-md border border-slate-800 p-2">
-          <legend className="px-1 text-xs text-slate-400">Talk privately with…</legend>
-          <div className="flex flex-wrap gap-x-3 gap-y-1">
-            {invitable.map((p) => (
-              <label key={p.id} className="flex items-center gap-1 text-sm text-slate-200">
-                <input
-                  type="checkbox"
-                  checked={pickedValid.includes(p.id)}
-                  onChange={(e) =>
-                    setPicked((prev) =>
-                      e.target.checked ? [...prev, p.id] : prev.filter((x) => x !== p.id),
-                    )
-                  }
-                />
-                {p.name}
-              </label>
-            ))}
-          </div>
-          <Button
-            className={smallButton}
-            disabled={busy || pickedValid.length === 0}
-            onClick={() =>
-              void run(async () => {
-                const res = await actions.invite(pickedValid);
-                if (res.ok) setPicked([]);
-                return res;
-              })
-            }
-          >
-            Invite to whisper
-          </Button>
-        </fieldset>
+      {!isStoryteller && !voice.privateCallsAllowed && (
+        <p className="text-xs text-slate-500">The storyteller has disabled private calls.</p>
       )}
-      {!isStoryteller && !voice.whispersAllowed && (
-        <p className="text-xs text-slate-500">The storyteller has disabled whispers.</p>
+      {!isStoryteller && voice.privateCallsAllowed && isNight && (
+        <p className="text-xs text-slate-500">Private calls are not possible at night.</p>
+      )}
+      {!isStoryteller && voice.privateCallsAllowed && !isNight && (
+        <p className="text-xs text-slate-500">
+          Click a player's seat on the town square to request a private call.
+        </p>
       )}
 
       {isStoryteller && (
@@ -417,11 +379,11 @@ export function VoicePanel({ state, selfId, controller, actions }: VoicePanelPro
           <label className="flex items-center gap-1 text-xs text-slate-300">
             <input
               type="checkbox"
-              checked={voice.whispersAllowed}
+              checked={voice.privateCallsAllowed}
               disabled={busy}
-              onChange={(e) => void run(() => actions.setWhispersAllowed(e.target.checked))}
+              onChange={(e) => void run(() => actions.setPrivateCallsAllowed(e.target.checked))}
             />
-            Allow whispers
+            Allow private calls
           </label>
           {voice.videoAvailable && (
             <label className="flex items-center gap-1 text-xs text-slate-300">
@@ -445,7 +407,7 @@ function StorytellerMemberControls({
   playerId,
   name,
   channelId,
-  whispers,
+  calls,
   muted,
   isPrivate,
   busy,
@@ -456,7 +418,7 @@ function StorytellerMemberControls({
   playerId: string;
   name: string;
   channelId: string;
-  whispers: VoiceChannelView[];
+  calls: VoiceChannelView[];
   muted: boolean;
   isPrivate: boolean;
   busy: boolean;
@@ -495,9 +457,9 @@ function StorytellerMemberControls({
       >
         <option value={SQUARE_CHANNEL_ID}>Square</option>
         <option value={STORYTELLER_CHANNEL_ID}>Storyteller</option>
-        {whispers.map((w, i) => (
-          <option key={w.id} value={w.id}>
-            Whisper {i + 1}
+        {calls.map((c, i) => (
+          <option key={c.id} value={c.id}>
+            Private call {i + 1}
           </option>
         ))}
       </select>

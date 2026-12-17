@@ -88,7 +88,7 @@ describe('voice chat', () => {
     ]);
   });
 
-  it('keeps whispers private and dissolves them when one player is left', async () => {
+  it('keeps private calls private and dissolves them when one player is left', async () => {
     const table = await voiceTable();
     const [alice, bob, carol] = [table.player('Alice'), table.player('Bob'), table.player('Carol')];
 
@@ -102,8 +102,8 @@ describe('voice chat', () => {
     await expectHearing(bob, ids(alice));
     await expectHearing(carol, others(table, carol, [alice, bob]));
     await expectHearing(table.st, others(table, table.st, [alice, bob]));
-    const whisper = table.st.state.voice.channels.find((c) => c.kind === 'whisper');
-    expect(whisper?.memberIds).toEqual([alice.playerId, bob.playerId]);
+    const call = table.st.state.voice.channels.find((c) => c.kind === 'call');
+    expect(call?.memberIds).toEqual([alice.playerId, bob.playerId]);
 
     // Bob brings Carol in; Alice leaves; Bob and Carol stay together.
     await bob.ok('voice:invite', { playerIds: [carol.playerId] });
@@ -118,7 +118,7 @@ describe('voice chat', () => {
     for (const client of table.all) await expectHearing(client, others(table, client));
   });
 
-  it('silences the square at night; the storyteller talks to players privately', async () => {
+  it('keeps the square open at night but closes private calls; the storyteller talks privately', async () => {
     const table = await voiceTable();
     const [alice, bob] = [table.player('Alice'), table.player('Bob')];
     await alice.ok('voice:invite', { playerIds: [bob.playerId] });
@@ -129,20 +129,18 @@ describe('voice chat', () => {
     await table.loadDemoScript();
     await table.assignTeams({ minion: ['Dave'], demon: ['Erin'] });
     await table.start();
-    expect(table.st.state.voice).toMatchObject({ squareMuted: true });
     expect(table.st.state.voice.channels.map((c) => c.kind)).toEqual(['square']);
-    for (const player of table.players) await expectHearing(player, ids(table.st));
-    await expectHearing(table.st, []);
+    for (const client of table.all) await expectHearing(client, others(table, client));
     expect(await alice.fails('voice:invite', { playerIds: [bob.playerId] })).toBe('NOT_ALLOWED');
 
     await table.st.ok('voice:talk', { playerIds: [alice.playerId] });
     await expectHearing(table.st, ids(alice));
     await expectHearing(alice, ids(table.st));
-    await expectHearing(bob, []);
+    await expectHearing(bob, others(table, bob, [alice, table.st]));
 
     await table.advance();
-    expect(table.st.state.voice.squareMuted).toBe(false);
     for (const client of table.all) await expectHearing(client, others(table, client));
+    await alice.ok('voice:invite', { playerIds: [bob.playerId] });
   });
 
   it('lets the storyteller mute, move and return players', async () => {
@@ -164,7 +162,7 @@ describe('voice chat', () => {
     await table.st.ok('voice:returnAll');
     for (const client of table.all) await expectHearing(client, others(table, client));
 
-    await table.st.ok('voice:setWhispersAllowed', { allowed: false });
+    await table.st.ok('voice:setPrivateCallsAllowed', { allowed: false });
     expect(await alice.fails('voice:invite', { playerIds: [bob.playerId] })).toBe('NOT_ALLOWED');
   });
 
@@ -177,7 +175,7 @@ describe('voice chat', () => {
     );
     expect(await alice.fails('voice:muteAll', { muted: true })).toBe('FORBIDDEN');
     expect(await alice.fails('voice:returnAll')).toBe('FORBIDDEN');
-    expect(await alice.fails('voice:setWhispersAllowed', { allowed: false })).toBe('FORBIDDEN');
+    expect(await alice.fails('voice:setPrivateCallsAllowed', { allowed: false })).toBe('FORBIDDEN');
     expect(
       await alice.fails('voice:move', { playerId: bob.playerId, channelId: 'storyteller' }),
     ).toBe('FORBIDDEN');

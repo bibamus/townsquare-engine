@@ -118,7 +118,7 @@ describe('voice video', () => {
     expect(bob.hearing).toContain(alice.playerId);
   });
 
-  it('follows whispers, the night and storyteller mutes', async () => {
+  it('follows private calls, the night and storyteller mutes', async () => {
     const table = await voiceTable();
     const [alice, bob, carol] = [table.player('Alice'), table.player('Bob'), table.player('Carol')];
     for (const client of [alice, bob, table.st]) await startCamera(client);
@@ -139,11 +139,11 @@ describe('voice video', () => {
     await table.loadDemoScript();
     await table.assignTeams({ minion: ['Dave'], demon: ['Erin'] });
     await table.start();
-    await expectSeeing(carol, [table.st]);
-    await expectSeeing(table.st, []);
+    await expectSeeing(carol, [alice, bob, table.st]);
     await table.st.ok('voice:talk', { playerIds: [alice.playerId] });
     await expectSeeing(table.st, [alice]);
     await expectSeeing(alice, [table.st]);
+    await expectSeeing(carol, [bob]);
   });
 
   it('lets the storyteller turn video off', async () => {

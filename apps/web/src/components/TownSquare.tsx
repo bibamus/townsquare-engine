@@ -6,7 +6,7 @@ import {
   type SeatView,
   type SetupView,
 } from '@townsquare/shared';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
 import { Token, type TokenSize } from './Token.js';
 import { VoteOverlay } from './VoteOverlay.js';
@@ -25,6 +25,8 @@ export interface TownSquareProps {
   /** Storyteller: the seat being edited. */
   selectedSeatId?: string;
   onSelectSeat?: (seatId: string) => void;
+  /** Actions offered when clicking a seat (used when onSelectSeat is not set). */
+  seatMenu?: (seat: SeatView) => SeatMenuItem[];
   /** Participants currently speaking in voice. */
   speakingIds?: readonly string[];
   /** Camera video shown above a player's seat, if any. */
@@ -34,6 +36,13 @@ export interface TownSquareProps {
   onResult?: (res: AckResponse) => void;
   /** Scale to the parent's width instead of capping at a reading width. */
   fill?: boolean;
+}
+
+export interface SeatMenuItem {
+  label: string;
+  onClick?: () => void;
+  /** Shown instead of an action, e.g. why it is not possible right now. */
+  disabled?: boolean;
 }
 
 const SEAT_RADIUS = 40;
@@ -50,6 +59,7 @@ export function TownSquare({
   selfId,
   selectedSeatId,
   onSelectSeat,
+  seatMenu,
   speakingIds = [],
   seatVideo,
   onSetHand,
@@ -72,6 +82,13 @@ export function TownSquare({
   const seatAngle = (index: number) => (2 * Math.PI * index) / Math.max(count, 1) - Math.PI / 2;
   const showVote = game.phase === 'day' && nomination !== undefined;
   const pointerIndex = pointer ? setup.seats.findIndex((s) => s.id === pointer) : -1;
+  const [menuSeatId, setMenuSeatId] = useState<string>();
+  useEffect(() => {
+    if (!menuSeatId) return;
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setMenuSeatId(undefined);
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [menuSeatId]);
 
   return (
     <section aria-label="Town square" className="w-full">
@@ -130,6 +147,7 @@ export function TownSquare({
         <ol>
           {setup.seats.map((seat, index) => {
             const angle = seatAngle(index);
+            const menu = onSelectSeat ? [] : (seatMenu?.(seat) ?? []);
             return (
               <Seat
                 key={seat.id}
@@ -159,6 +177,11 @@ export function TownSquare({
                 }}
                 video={seatVideo?.(seat.playerId)}
                 onSelect={onSelectSeat && (() => onSelectSeat(seat.id))}
+                menu={menu}
+                menuOpen={menuSeatId === seat.id && menu.length > 0}
+                onToggleMenu={() =>
+                  setMenuSeatId((open) => (open === seat.id ? undefined : seat.id))
+                }
               />
             );
           })}
@@ -171,7 +194,7 @@ export function TownSquare({
 interface SeatVoice {
   speaking: boolean;
   muted: boolean;
-  /** In a whisper or with the storyteller. */
+  /** In a private call or with the storyteller. */
   away: boolean;
 }
 
@@ -196,6 +219,9 @@ function Seat({
   voice,
   video,
   onSelect,
+  menu,
+  menuOpen,
+  onToggleMenu,
 }: {
   seat: SeatView;
   name: string;
@@ -211,6 +237,9 @@ function Seat({
   voice: SeatVoice;
   video?: ReactNode;
   onSelect?: () => void;
+  menu: SeatMenuItem[];
+  menuOpen: boolean;
+  onToggleMenu: () => void;
 }) {
   const at = (radius: number, angleOffset = 0) => ({
     left: `${50 + radius * Math.cos(angle + angleOffset)}%`,
@@ -305,10 +334,46 @@ function Seat({
           >
             {content}
           </button>
+        ) : menu.length > 0 ? (
+          <button
+            type="button"
+            onClick={onToggleMenu}
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            title={`Actions for ${name}`}
+            className={`flex cursor-pointer flex-col items-center gap-0.5 rounded-lg p-1 ${menuOpen ? 'bg-slate-800/80' : 'hover:bg-slate-800/60'}`}
+          >
+            {content}
+          </button>
         ) : (
           <div className="flex flex-col items-center gap-0.5 p-1" aria-label={label} role="group">
             {content}
           </div>
+        )}
+        {menuOpen && (
+          <ul
+            role="menu"
+            aria-label={`Actions for ${name}`}
+            className="absolute left-1/2 top-full z-20 mt-1 flex w-max -translate-x-1/2 flex-col rounded-lg border border-slate-700 bg-slate-900 p-1 text-sm shadow-lg"
+          >
+            {menu.map((item) => (
+              <li key={item.label} role="none">
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={item.disabled}
+                  onClick={() => {
+                    onToggleMenu();
+                    item.onClick?.();
+                  }}
+                  className="w-full rounded-md px-3 py-1.5 text-left text-slate-100 hover:bg-slate-800 disabled:cursor-default disabled:text-slate-500 disabled:hover:bg-transparent"
+                >
+                  {item.label}
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
       {seat.reminders.slice(0, MAX_VISIBLE_REMINDERS).map((reminder, i) => {

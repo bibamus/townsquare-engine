@@ -15,7 +15,7 @@ import { VoicePanel } from './VoicePanel.js';
 
 afterEach(cleanup);
 
-function roomState(voice: Partial<VoiceView> = {}): RoomState {
+function roomState(voice: Partial<VoiceView> = {}, phase: 'day' | 'night' = 'day'): RoomState {
   return {
     code: 'ABC234',
     storytellerId: 'st',
@@ -27,7 +27,7 @@ function roomState(voice: Partial<VoiceView> = {}): RoomState {
       { id: 'c', name: 'Cara', role: 'player', connected: true },
     ],
     setup: { script: null, seats: [], tokens: [], distribution: null },
-    game: gameView({ phase: 'day', dayNumber: 1, nightNumber: 1 }),
+    game: gameView({ phase, dayNumber: 1, nightNumber: 1 }),
     voice: voiceView(['st', 'a', 'b', 'c'], voice),
   };
 }
@@ -82,7 +82,7 @@ function actions(): VoiceActions {
     setMuted: vi.fn(ok),
     muteAll: vi.fn(ok),
     returnAll: vi.fn(ok),
-    setWhispersAllowed: vi.fn(ok),
+    setPrivateCallsAllowed: vi.fn(ok),
     setVideoAllowed: vi.fn(ok),
   };
 }
@@ -145,18 +145,13 @@ describe('VoicePanel', () => {
     expect(screen.queryByLabelText('Volume of Bob')).toBeNull();
   });
 
-  it('lets players invite, answer invites and return to the square', async () => {
+  it('lets players answer requests and return to the square', async () => {
     const acts = actions();
     const { rerender } = render(
       <VoicePanel state={roomState()} selfId="a" controller={controller()} actions={acts} />,
     );
-    fireEvent.click(screen.getByLabelText('Bob'));
-    fireEvent.click(screen.getByLabelText('Cara'));
-    fireEvent.click(screen.getByRole('button', { name: 'Invite to whisper' }));
-    expect(acts.invite).toHaveBeenCalledWith(['b', 'c']);
-    await settle();
-    // The storyteller can't be invited.
-    expect(screen.queryByLabelText('Story')).toBeNull();
+    // Private calls are requested from the seats, not from the voice panel.
+    expect(screen.queryByRole('button', { name: 'Request private call' })).toBeNull();
 
     rerender(
       <VoicePanel
@@ -171,6 +166,7 @@ describe('VoicePanel', () => {
         actions={acts}
       />,
     );
+    expect(screen.getByText('Bob asks for a private call.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
     expect(acts.respondInvite).toHaveBeenCalledWith('i1', true);
     await settle();
@@ -184,7 +180,7 @@ describe('VoicePanel', () => {
         state={roomState({
           channels: [
             { id: SQUARE_CHANNEL_ID, kind: 'square', memberIds: ['st', 'c'] },
-            { id: 'w-1', kind: 'whisper', memberIds: ['a', 'b'] },
+            { id: 'call-1', kind: 'call', memberIds: ['a', 'b'] },
           ],
         })}
         selfId="a"
@@ -192,33 +188,34 @@ describe('VoicePanel', () => {
         actions={acts}
       />,
     );
-    expect(within(channels()).getByRole('listitem', { name: 'Whisper 1' })).toBeTruthy();
+    expect(within(channels()).getByRole('listitem', { name: 'Private call 1' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Return to the square' }));
     expect(acts.returnToSquare).toHaveBeenCalled();
   });
 
-  it('hides whisper invites at night and when disabled', () => {
+  it('hides private call requests at night and when disabled', () => {
     const { rerender } = render(
       <VoicePanel
-        state={roomState({ squareMuted: true })}
+        state={roomState({}, 'night')}
         selfId="a"
         controller={controller({ status: 'connected' })}
         actions={actions()}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Invite to whisper' })).toBeNull();
-    expect(screen.getByTestId('voice-status').textContent).toContain('the square is silent');
+    expect(screen.queryByRole('button', { name: 'Request private call' })).toBeNull();
+    expect(screen.getByText('Private calls are not possible at night.')).toBeTruthy();
+    expect(screen.getByTestId('voice-status').textContent).not.toContain('silent');
 
     rerender(
       <VoicePanel
-        state={roomState({ whispersAllowed: false })}
+        state={roomState({ privateCallsAllowed: false })}
         selfId="a"
         controller={controller()}
         actions={actions()}
       />,
     );
-    expect(screen.queryByRole('button', { name: 'Invite to whisper' })).toBeNull();
-    expect(screen.getByText(/disabled whispers/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Request private call' })).toBeNull();
+    expect(screen.getByText(/disabled private calls/)).toBeTruthy();
   });
 
   it('gives the storyteller moderation controls', async () => {
@@ -226,7 +223,7 @@ describe('VoicePanel', () => {
     const { rerender } = render(
       <VoicePanel state={roomState()} selfId="st" controller={controller()} actions={acts} />,
     );
-    expect(screen.queryByRole('button', { name: 'Invite to whisper' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Request private call' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Talk privately with Alice' }));
     expect(acts.talk).toHaveBeenCalledWith(['a']);
@@ -245,8 +242,8 @@ describe('VoicePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Everyone to the square' }));
     expect(acts.returnAll).toHaveBeenCalled();
     await settle();
-    fireEvent.click(screen.getByLabelText('Allow whispers'));
-    expect(acts.setWhispersAllowed).toHaveBeenCalledWith(false);
+    fireEvent.click(screen.getByLabelText('Allow private calls'));
+    expect(acts.setPrivateCallsAllowed).toHaveBeenCalledWith(false);
     await settle();
 
     rerender(
@@ -263,7 +260,7 @@ describe('VoicePanel', () => {
         actions={acts}
       />,
     );
-    expect(screen.getByText('Bob invited Cara')).toBeTruthy();
+    expect(screen.getByText('Bob asked Cara')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Stop talking privately with Alice' }));
     expect(acts.talk).toHaveBeenLastCalledWith(['b']);
     await settle();

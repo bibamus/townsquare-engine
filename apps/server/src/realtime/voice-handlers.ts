@@ -11,7 +11,7 @@ import {
   voiceSetPausedPayloadSchema,
   voiceSetVideoAllowedPayloadSchema,
   voiceSetVideoTilePayloadSchema,
-  voiceSetWhispersAllowedPayloadSchema,
+  voiceSetPrivateCallsAllowedPayloadSchema,
   voiceTalkPayloadSchema,
   voiceTransportPayloadSchema,
   type Ack,
@@ -299,10 +299,11 @@ export function registerVoiceHandlers(ctx: VoiceHandlerContext): void {
   socket.on('voice:returnAll', (ack) => {
     storytellerAction(ack, (voice) => voice.returnAll());
   });
-  socket.on('voice:setWhispersAllowed', (payload, ack) => {
-    storytellerAction(ack, (voice) =>
-      voice.setWhispersAllowed(parsePayload(voiceSetWhispersAllowedPayloadSchema, payload).allowed),
-    );
+  socket.on('voice:setPrivateCallsAllowed', (payload, ack) => {
+    storytellerAction(ack, (voice) => {
+      const { allowed } = parsePayload(voiceSetPrivateCallsAllowedPayloadSchema, payload);
+      voice.setPrivateCallsAllowed(allowed);
+    });
   });
   socket.on('voice:setVideoAllowed', (payload, ack) => {
     storytellerAction(ack, (voice) => {

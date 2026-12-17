@@ -266,6 +266,43 @@ describe('Vote overlay', () => {
   });
 });
 
+describe('Seat menu', () => {
+  it('opens actions for a seat and closes after choosing one or on Escape', () => {
+    const request = vi.fn();
+    render(
+      <TownSquare
+        state={day()}
+        selfId="c"
+        seatMenu={(seat) =>
+          seat.playerId === 'c'
+            ? []
+            : [
+                { label: 'Request private call', onClick: () => request(seat.playerId) },
+                { label: 'Unavailable', disabled: true },
+              ]
+        }
+      />,
+    );
+    expect(screen.queryByRole('button', { name: /^Cara/ })).toBeNull();
+
+    const bob = screen.getByRole('button', { name: /^Bob/ });
+    fireEvent.click(bob);
+    const menu = screen.getByRole('menu', { name: 'Actions for Bob' });
+    expect(within(menu).getByRole('menuitem', { name: 'Unavailable' })).toHaveProperty(
+      'disabled',
+      true,
+    );
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Request private call' }));
+    expect(request).toHaveBeenCalledWith('b');
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Alice/ }));
+    expect(screen.getByRole('menu', { name: 'Actions for Alice' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
 describe('InfoComposer and InfoInbox', () => {
   it('sends a character with an alignment to a player', async () => {
     const actions = gameActions();

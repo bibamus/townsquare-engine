@@ -25,7 +25,7 @@ voice chat), nominate, vote, and finish the game.
 | Role distribution | Storyteller assigns/randomises roles, players see only their own | ✅ |
 | Night phase | Night order sheet, storyteller wakes players & shows info privately | ✅ (basic) |
 | Day phase | Nominations, live clock-hand voting, vote tally, execution | ✅ |
-| Voice chat | Built-in voice (town square + private whisper rooms, storyteller channel) | ✅ (audio; camera video added post-MVP) |
+| Voice chat | Built-in voice (town square + private calls, storyteller channel) | ✅ (audio; camera video added post-MVP) |
 | Text chat | Public chat + private whispers | ✅ (basic) |
 | Accounts | Login, profiles, history | ❌ (MVP: anonymous nickname + session token) |
 | Spectators | Watch games | ❌ Phase 2 |
@@ -78,13 +78,13 @@ To stay safe as an open-source project:
    circle seat by seat, players raise/lower hands live; dead players have one ghost vote.
 8. Public chat + private whisper between two players (visible to storyteller).
 9. **Voice chat** (audio):
-   - **Town square** channel: everyone hears everyone during the day.
-   - **Private whisper rooms**: players can request/join a private voice conversation
-     with one or more players; they leave the town square audio while inside.
+   - **Town square** channel: everyone hears everyone, day and night.
+   - **Private calls**: players can request/join a private voice conversation
+     with one or more players (from their seat); they leave the town
+     square audio while inside. (A *whisper* is a private text message.)
    - **Storyteller channel**: storyteller can talk 1:1 to a player (e.g. at night) and
      can move players between channels, mute all, or force everyone back to the square.
-   - **Night mode**: during night, players are muted/deafened except when the
-     storyteller talks to them privately.
+   - **Night mode**: the square stays open; private calls are not possible at night.
    - Push-to-talk and open-mic modes, per-user volume, speaking indicator on seat tokens.
 10. End game → reveal all roles.
 
@@ -223,7 +223,7 @@ are shown to the storyteller as informational badges (handled manually):
 **mediasoup** SFU runs inside the game server process (one mediasoup `Router` per
 game room). Each client has one send and one receive WebRTC transport; signaling
 (transport/produce/consume) reuses the authenticated Socket.IO connection. Voice
-channels (town square, whisper `w-<id>`, storyteller `st-<seatId>`) are a server-side
+channels (town square, private call `call-<id>`, storyteller `st-<seatId>`) are a server-side
 mapping: the server only creates `Consumer`s for producers in the same channel, and
 pauses/closes producers and consumers when the phase changes or the storyteller mutes
 or moves someone. Clients cannot pick a channel or receive audio the server did not
@@ -330,15 +330,14 @@ interface GameState {
 }
 
 interface VoiceChannel {
-  id: string;                         // 'square' | `w-${id}` | `st-${seatId}`
-  kind: 'square' | 'whisper' | 'storyteller';
+  id: string;                         // 'square' | `call-${id}` | `st-${seatId}`
+  kind: 'square' | 'call' | 'storyteller';
   members: string[];                  // playerIds
 }
 
 interface VoiceState {
   channels: VoiceChannel[];
-  nightMuted: boolean;                // players muted in square during night
-  allowWhispers: boolean;             // storyteller can disable whispers
+  privateCallsAllowed: boolean;       // storyteller can disable private calls
 }
 ```
 
@@ -360,8 +359,8 @@ interface VoiceState {
 - Night order list for storyteller; private "info" messages to players
 - Nominations + live clock-hand voting + tally
 - Public chat + whispers
-- Built-in voice chat (audio): town square, private whisper rooms, storyteller 1:1,
-  night muting, push-to-talk, speaking indicators
+- Built-in voice chat (audio): town square, private calls, storyteller 1:1,
+  push-to-talk, speaking indicators
 - Game end + role reveal
 - Docker-based self-hosting (incl. mediasoup voice + coturn TURN)
 
@@ -454,18 +453,18 @@ interface VoiceState {
 - [x] Voice signaling over Socket.IO (`voice:join` ? transports, `voice:ready`,
       `connectTransport`, `produce`, `setPaused`, `restartIce`, `leave`; consumers pushed
       via `voice:consumer` / `voice:consumerClosed`), only for authenticated room members
-- [x] Voice channel manager in game state (square, whisper, storyteller channels);
+- [x] Voice channel manager in game state (square, private call, storyteller channels);
       server creates consumers only between participants in the same channel
 - [x] Client (`mediasoup-client`): one send + one receive transport per session;
       channel switches only change consumers (no reconnect), mic permission flow with
       listen-only fallback, device picker
 - [x] Town square audio + speaking indicator on seat tokens (server-side
       `AudioLevelObserver`, filtered per listener)
-- [x] Whisper rooms: invite ? accept ? move to private channel ? return to square
+- [x] Private calls: request (seat menu) ? accept ? move to private channel ? return to square
 - [x] Storyteller controls: talk 1:1 (or to a group), move/mute players, "everyone back
-      to square", disable whispers
-- [x] Phase integration: auto-mute square at night (no consumers between players in the
-      square), unmute at dawn
+      to square", disable private calls
+- [x] Phase integration: square stays open at night; private calls close at nightfall
+      and cannot be requested until dawn
 - [x] Push-to-talk (`V` key or hold button) and open-mic, per-user volume, self
       mute/deafen
 - [x] Reconnect handling (always in voice while connected, rejoin after errors; channel

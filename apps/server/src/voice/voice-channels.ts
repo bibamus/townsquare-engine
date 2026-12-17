@@ -1,7 +1,7 @@
 import {
   SQUARE_CHANNEL_ID,
   STORYTELLER_CHANNEL_ID,
-  WHISPER_CHANNEL_PREFIX,
+  PRIVATE_CALL_CHANNEL_PREFIX,
   canHearInVoice,
   canSeeInVoice,
   voiceChannelKind,
@@ -12,25 +12,21 @@ import {
 } from '@townsquare/shared';
 import { AppError } from '../errors.js';
 
-/** Most players in one whisper. */
-export const WHISPER_MAX_MEMBERS = 8;
-
 /**
- * Who is in which voice channel, mutes and whisper invites of one room. Pure rules: the
+ * Who is in which voice channel, mutes and private call invites of one room. Pure rules: the
  * media server routes audio according to {@link canHear}.
  */
 export class VoiceChannels {
   /** Insertion order is join order. */
   private readonly channelOf = new Map<string, string>();
-  /** Open whispers in creation order. */
-  private readonly whispers = new Set<string>();
+  /** Open private calls in creation order. */
+  private readonly calls = new Set<string>();
   private readonly invites = new Map<string, VoiceInviteView>();
   private readonly muted = new Set<string>();
   private readonly joined = new Set<string>();
   private readonly cameras = new Set<string>();
-  private whispersAllowed = true;
+  private privateCallsAllowed = true;
   private videoAllowed = true;
-  private squareMuted = false;
   private phase: GamePhase = 'setup';
   private nextId = 1;
 
@@ -86,10 +82,10 @@ export class VoiceChannels {
     return this.joined.has(id);
   }
 
-  /** Ask players to join a private whisper (the inviter's whisper, or a new one). */
+  /** Ask players to join a private call (the inviter's call, or a new one). */
   invite(fromId: string, toIds: string[]): VoiceInviteView[] {
     this.requirePlayer(fromId);
-    this.requireWhispersPossible();
+    this.requirePrivateCallsPossible();
     const fromChannel = this.channelOf.get(fromId);
     if (fromChannel === STORYTELLER_CHANNEL_ID) {
       throw new AppError('NOT_ALLOWED', 'You are talking to the storyteller');
@@ -98,7 +94,7 @@ export class VoiceChannels {
     for (const toId of new Set(toIds)) {
       if (toId === fromId) throw new AppError('NOT_ALLOWED', 'You cannot invite yourself');
       if (toId === this.storytellerId) {
-        throw new AppError('NOT_ALLOWED', 'The storyteller cannot be invited to a whisper');
+        throw new AppError('NOT_ALLOWED', 'The storyteller cannot be invited to a private call');
       }
       this.requirePlayer(toId);
       if (this.channelOf.get(toId) === fromChannel && fromChannel !== SQUARE_CHANNEL_ID) {
@@ -121,26 +117,23 @@ export class VoiceChannels {
     }
     this.invites.delete(inviteId);
     if (!accept) return;
-    this.requireWhispersPossible();
+    this.requirePrivateCallsPossible();
     if (this.channelOf.get(actorId) === STORYTELLER_CHANNEL_ID) {
       throw new AppError('NOT_ALLOWED', 'You are talking to the storyteller');
     }
     const fromChannel = this.channelOf.get(invite.fromId);
     if (fromChannel === undefined || fromChannel === STORYTELLER_CHANNEL_ID) {
-      throw new AppError('NOT_ALLOWED', 'The whisper is no longer available');
+      throw new AppError('NOT_ALLOWED', 'The private call is no longer available');
     }
     if (fromChannel === this.channelOf.get(actorId) && fromChannel !== SQUARE_CHANNEL_ID) {
       return;
     }
     if (fromChannel === SQUARE_CHANNEL_ID) {
-      const whisperId = `${WHISPER_CHANNEL_PREFIX}${this.nextId++}`;
-      this.whispers.add(whisperId);
-      this.channelOf.set(invite.fromId, whisperId);
-      this.channelOf.set(actorId, whisperId);
+      const callId = `${PRIVATE_CALL_CHANNEL_PREFIX}${this.nextId++}`;
+      this.calls.add(callId);
+      this.channelOf.set(invite.fromId, callId);
+      this.channelOf.set(actorId, callId);
     } else {
-      if (this.membersOf(fromChannel).length >= WHISPER_MAX_MEMBERS) {
-        throw new AppError('NOT_ALLOWED', 'This whisper is full');
-      }
       this.channelOf.set(actorId, fromChannel);
     }
     this.cleanUp();
@@ -154,7 +147,7 @@ export class VoiceChannels {
     this.invites.delete(inviteId);
   }
 
-  /** Leave a whisper or the storyteller channel; the storyteller closes their channel. */
+  /** Leave a private call or the storyteller channel; the storyteller closes their channel. */
   returnToSquare(actorId: string): void {
     this.requireParticipant(actorId);
     if (actorId === this.storytellerId) {
@@ -176,7 +169,7 @@ export class VoiceChannels {
     this.cleanUp();
   }
 
-  /** Storyteller: move a player to the square, the storyteller channel or a whisper. */
+  /** Storyteller: move a player to the square, the storyteller channel or a private call. */
   move(playerId: string, channelId: string): void {
     this.requirePlayer(playerId);
     if (channelId === STORYTELLER_CHANNEL_ID) {
@@ -186,7 +179,7 @@ export class VoiceChannels {
       this.talk([...group, playerId]);
       return;
     }
-    if (channelId !== SQUARE_CHANNEL_ID && !this.whispers.has(channelId)) {
+    if (channelId !== SQUARE_CHANNEL_ID && !this.calls.has(channelId)) {
       throw new AppError('NOT_FOUND', 'Voice channel not found');
     }
     this.channelOf.set(playerId, channelId);
@@ -213,22 +206,17 @@ export class VoiceChannels {
     this.cleanUp();
   }
 
-  setWhispersAllowed(allowed: boolean): void {
-    this.whispersAllowed = allowed;
-    if (!allowed) this.closeWhispers();
+  setPrivateCallsAllowed(allowed: boolean): void {
+    this.privateCallsAllowed = allowed;
+    if (!allowed) this.closeCalls();
   }
 
-  /** Night: whispers close and players in the square only hear the storyteller. */
+  /** Night: private calls close (the square stays open); dawn closes the storyteller channel. */
   setPhase(phase: GamePhase): void {
     const wasNight = this.phase === 'night';
     this.phase = phase;
-    if (phase === 'night') {
-      this.closeWhispers();
-      this.squareMuted = true;
-    } else {
-      this.squareMuted = false;
-      if (wasNight) this.closeStorytellerChannel();
-    }
+    if (phase === 'night') this.closeCalls();
+    else if (wasNight) this.closeStorytellerChannel();
   }
 
   rules(): VoiceRules {
@@ -236,7 +224,6 @@ export class VoiceChannels {
       storytellerId: this.storytellerId,
       channelOf: (id) => this.channelOf.get(id),
       isMuted: (id) => this.muted.has(id),
-      squareMuted: this.squareMuted,
     };
   }
 
@@ -256,7 +243,7 @@ export class VoiceChannels {
   ): VoiceView {
     const channelIds = [SQUARE_CHANNEL_ID];
     if (this.membersOf(STORYTELLER_CHANNEL_ID).length > 0) channelIds.push(STORYTELLER_CHANNEL_ID);
-    channelIds.push(...this.whispers);
+    channelIds.push(...this.calls);
     return {
       available,
       channels: channelIds.map((id) => ({
@@ -267,8 +254,7 @@ export class VoiceChannels {
       invites: [...this.invites.values()]
         .filter((i) => isStoryteller || i.fromId === viewerId || i.toId === viewerId)
         .map((i) => ({ ...i })),
-      whispersAllowed: this.whispersAllowed,
-      squareMuted: this.squareMuted,
+      privateCallsAllowed: this.privateCallsAllowed,
       mutedIds: [...this.channelOf.keys()].filter((id) => this.muted.has(id)),
       joinedIds: [...this.channelOf.keys()].filter((id) => this.joined.has(id)),
       videoAvailable: available && videoAvailable,
@@ -287,21 +273,21 @@ export class VoiceChannels {
     }
   }
 
-  private closeWhispers(): void {
+  private closeCalls(): void {
     for (const [id, channel] of this.channelOf) {
-      if (this.whispers.has(channel)) this.channelOf.set(id, SQUARE_CHANNEL_ID);
+      if (this.calls.has(channel)) this.channelOf.set(id, SQUARE_CHANNEL_ID);
     }
-    this.whispers.clear();
+    this.calls.clear();
     this.invites.clear();
   }
 
-  /** Whispers need two players; the storyteller channel needs a player besides the storyteller. */
+  /** Private calls need two players; the storyteller channel needs a player besides the storyteller. */
   private cleanUp(): void {
-    for (const whisperId of this.whispers) {
-      const members = this.membersOf(whisperId);
+    for (const callId of this.calls) {
+      const members = this.membersOf(callId);
       if (members.length <= 1) {
         for (const id of members) this.channelOf.set(id, SQUARE_CHANNEL_ID);
-        this.whispers.delete(whisperId);
+        this.calls.delete(callId);
       }
     }
     if (this.membersOf(STORYTELLER_CHANNEL_ID).every((id) => id === this.storytellerId)) {
@@ -309,12 +295,12 @@ export class VoiceChannels {
     }
   }
 
-  private requireWhispersPossible(): void {
-    if (!this.whispersAllowed) {
-      throw new AppError('NOT_ALLOWED', 'The storyteller has turned off whispers');
+  private requirePrivateCallsPossible(): void {
+    if (!this.privateCallsAllowed) {
+      throw new AppError('NOT_ALLOWED', 'The storyteller has turned off private calls');
     }
     if (this.phase === 'night') {
-      throw new AppError('NOT_ALLOWED', 'Whispers are not possible at night');
+      throw new AppError('NOT_ALLOWED', 'Private calls are not possible at night');
     }
   }
 
