@@ -5,6 +5,7 @@ import {
   clockOrder,
   effectiveAlignment,
   voteThreshold,
+  votesToBlock,
   type Alignment,
   type BlockView,
   type GamePhase,
@@ -54,6 +55,8 @@ interface Nomination {
   secondsPerSeat: number;
   hands: Map<string, boolean>;
   multipliers: Map<string, number>;
+  /** Set when the vote closes. */
+  votesNeeded?: number;
 }
 
 /** Phases, nominations, voting and private information of a running game. */
@@ -410,6 +413,7 @@ export class GameFlow {
 
   private closeVote(nomination: Nomination): void {
     nomination.status = 'closed';
+    nomination.votesNeeded = this.votesNeeded();
     const votes = this.tally(nomination);
     if (votes < this.threshold()) return;
     if (!this.block || votes > this.block.votes) {
@@ -431,6 +435,10 @@ export class GameFlow {
     return voteThreshold(this.setup.getSeats().filter((s) => s.alive).length);
   }
 
+  private votesNeeded(): number {
+    return votesToBlock(this.threshold(), this.block);
+  }
+
   // -------------------------------------------------------------------------
   // View
   // -------------------------------------------------------------------------
@@ -444,6 +452,7 @@ export class GameFlow {
       nominations: this.nominations.map((n) => this.nominationView(n, isStoryteller, ownSeatId)),
       block: this.block ? { ...this.block } : null,
       voteThreshold: this.threshold(),
+      votesNeeded: this.votesNeeded(),
       info: (isStoryteller ? this.info : this.info.filter((m) => m.playerId === viewerId)).map(
         (m) => ({ ...m }),
       ),
@@ -474,6 +483,7 @@ export class GameFlow {
       secondsPerSeat: n.secondsPerSeat,
       hands,
       multipliers: Object.fromEntries(n.multipliers),
+      votesNeeded: n.votesNeeded ?? this.votesNeeded(),
     };
     if (!secret || n.status === 'closed') view.tally = this.tally(n);
     return view;

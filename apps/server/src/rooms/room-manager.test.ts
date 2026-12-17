@@ -32,6 +32,7 @@ describe('RoomManager', () => {
         nominations: [],
         block: null,
         voteThreshold: 0,
+        votesNeeded: 0,
         info: [],
       },
       voice: {

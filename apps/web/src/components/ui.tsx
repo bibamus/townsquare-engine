@@ -2,8 +2,10 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type KeyboardEvent,
+  type PointerEvent,
   type ReactNode,
 } from 'react';
 
@@ -20,7 +22,26 @@ export interface RailItem {
   label: string;
   badges?: TabBadge[];
   content: ReactNode;
+  /** The drawer can be dragged around by its header (double-click resets it). */
+  movable?: boolean;
 }
+
+interface Offset {
+  x: number;
+  y: number;
+}
+
+interface DragStart {
+  id: string;
+  pointerX: number;
+  pointerY: number;
+  offset: Offset;
+  /** Panel bounds without the offset, to keep it on screen. */
+  base: { left: number; top: number; right: number; bottom: number };
+}
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(Math.max(value, min), Math.max(min, max));
 
 const BADGE_TONES = {
   amber: 'bg-amber-400 text-slate-950',
@@ -70,6 +91,58 @@ export function SideRail({
   const refs = useRef(new Map<string, HTMLButtonElement>());
   const current = items.some((t) => t.id === open) ? open : undefined;
   const left = side === 'left';
+  const [offsets, setOffsets] = useState<Record<string, Offset>>({});
+  const drag = useRef<DragStart | undefined>(undefined);
+
+  const startDrag = (e: PointerEvent<HTMLElement>, id: string) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest('button')) return;
+    const panel = e.currentTarget.parentElement;
+    if (!panel) return;
+    e.preventDefault();
+    const offset = offsets[id] ?? { x: 0, y: 0 };
+    const rect = panel.getBoundingClientRect();
+    drag.current = {
+      id,
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      offset,
+      base: {
+        left: rect.left - offset.x,
+        top: rect.top - offset.y,
+        right: rect.right - offset.x,
+        bottom: rect.bottom - offset.y,
+      },
+    };
+    // Not available in every environment (e.g. jsdom).
+    if (typeof e.currentTarget.setPointerCapture === 'function') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+  };
+  const moveDrag = (e: PointerEvent<HTMLElement>) => {
+    const start = drag.current;
+    if (!start) return;
+    const { base } = start;
+    const x = clamp(
+      start.offset.x + e.clientX - start.pointerX,
+      -base.left,
+      window.innerWidth - base.right,
+    );
+    const y = clamp(
+      start.offset.y + e.clientY - start.pointerY,
+      -base.top,
+      window.innerHeight - base.bottom,
+    );
+    setOffsets((all) => ({ ...all, [start.id]: { x, y } }));
+  };
+  const endDrag = () => {
+    drag.current = undefined;
+  };
+  const resetPosition = (id: string) =>
+    setOffsets((all) => {
+      const rest = { ...all };
+      delete rest[id];
+      return rest;
+    });
 
   const onKeyDown = (e: KeyboardEvent, index: number) => {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -116,35 +189,48 @@ export function SideRail({
           );
         })}
       </div>
-      {items.map((item) => (
-        <div
-          key={item.id}
-          role="tabpanel"
-          id={`${baseId}-panel-${item.id}`}
-          aria-labelledby={`${baseId}-tab-${item.id}`}
-          hidden={item.id !== current}
-          className={
-            item.id === current
-              ? `absolute top-16 z-20 flex max-h-[calc(100dvh-7rem)] w-[24rem] max-w-[calc(100vw-3.5rem)] flex-col gap-3 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/95 p-3 shadow-2xl backdrop-blur ${left ? 'left-10' : 'right-10'}`
-              : 'hidden'
-          }
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
-              {item.label}
-            </h2>
-            <button
-              type="button"
-              aria-label={`Close ${item.label}`}
-              onClick={() => onOpen(undefined)}
-              className="rounded-md px-2 text-lg leading-none text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+      {items.map((item) => {
+        const offset = item.movable ? offsets[item.id] : undefined;
+        return (
+          <div
+            key={item.id}
+            role="tabpanel"
+            id={`${baseId}-panel-${item.id}`}
+            aria-labelledby={`${baseId}-tab-${item.id}`}
+            hidden={item.id !== current}
+            style={offset && { transform: `translate(${offset.x}px, ${offset.y}px)` }}
+            className={
+              item.id === current
+                ? `absolute top-16 z-20 flex max-h-[calc(100dvh-7rem)] w-[24rem] max-w-[calc(100vw-3.5rem)] flex-col gap-3 overflow-y-auto rounded-xl border border-slate-700 bg-slate-950/95 p-3 shadow-2xl backdrop-blur ${left ? 'left-10' : 'right-10'}`
+                : 'hidden'
+            }
+          >
+            <div
+              className={`flex items-center justify-between ${item.movable ? 'cursor-move touch-none select-none' : ''}`}
+              data-testid={item.movable ? `drag-${item.id}` : undefined}
+              title={item.movable ? 'Drag to move, double-click to reset' : undefined}
+              onPointerDown={item.movable ? (e) => startDrag(e, item.id) : undefined}
+              onPointerMove={item.movable ? moveDrag : undefined}
+              onPointerUp={item.movable ? endDrag : undefined}
+              onPointerCancel={item.movable ? endDrag : undefined}
+              onDoubleClick={item.movable ? () => resetPosition(item.id) : undefined}
             >
-              ×
-            </button>
+              <h2 className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-400">
+                {item.label}
+              </h2>
+              <button
+                type="button"
+                aria-label={`Close ${item.label}`}
+                onClick={() => onOpen(undefined)}
+                className="rounded-md px-2 text-lg leading-none text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              >
+                ×
+              </button>
+            </div>
+            {item.content}
           </div>
-          {item.content}
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 }

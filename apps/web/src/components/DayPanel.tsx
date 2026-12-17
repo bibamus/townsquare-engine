@@ -4,7 +4,6 @@ import {
   VOTE_SECONDS_MAX,
   VOTE_SECONDS_MIN,
   clockOrder,
-  hasHiddenVotes,
   voteMultiplier,
   type AckResponse,
   type NominationView,
@@ -41,8 +40,8 @@ export function DayPanel({ state, selfId, actions, onResult }: DayPanelProps) {
       <header>
         <h2 className="text-lg font-semibold">Day {game.dayNumber}</h2>
         <p className="text-sm text-slate-400">
-          {game.voteThreshold} {game.voteThreshold === 1 ? 'vote' : 'votes'} needed to put a player
-          on the block.
+          {game.votesNeeded} {game.votesNeeded === 1 ? 'vote' : 'votes'} needed to put a player on
+          the block.
         </p>
       </header>
 
@@ -137,6 +136,7 @@ function NominateForm({
     }
   }
   const nominated = new Set(game.nominations.map((n) => n.nomineeSeatId));
+  const nominators = new Set(game.nominations.map((n) => n.nominatorSeatId));
   const nominees = setup.seats.filter((s) => isStoryteller || !nominated.has(s.id));
 
   return (
@@ -153,6 +153,7 @@ function NominateForm({
             <option key={s.id} value={s.id}>
               {names.get(s.id)}
               {!s.alive && ' (dead)'}
+              {nominators.has(s.id) && ' (has nominated)'}
             </option>
           ))}
         </select>
@@ -205,7 +206,6 @@ function OpenNomination({
   const { setup } = state;
   const names = seatNames(state);
   const inPlay = useMemo(() => rolesInPlay(state), [state]);
-  const hiddenSuggested = inPlay.some(hasHiddenVotes);
   const multiplierOptions = useMemo(
     () =>
       [...new Set(inPlay.map(voteMultiplier).filter((m): m is number => m !== undefined))].sort(
@@ -213,7 +213,7 @@ function OpenNomination({
       ),
     [inPlay],
   );
-  const [hidden, setHidden] = useState(hiddenSuggested);
+  const [hidden, setHidden] = useState(false);
   const [seconds, setSeconds] = useState(DEFAULT_VOTE_SECONDS);
   const pointer = clockSeat(nomination);
   const voting = nomination.status === 'voting';
@@ -312,7 +312,7 @@ function OpenNomination({
                     checked={hidden}
                     onChange={(e) => setHidden(e.target.checked)}
                   />
-                  Hidden vote{hiddenSuggested && ' (suggested)'}
+                  Hidden vote
                 </label>
                 <label className="flex items-center gap-2">
                   Seconds per seat

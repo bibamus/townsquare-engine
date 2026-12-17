@@ -275,12 +275,15 @@ describe('GameFlow', () => {
       expect(clock.pendingMs).toBeUndefined();
       expect(changes()).toBe(4);
       expect(game.view('p0', false)).toMatchObject({
-        nominations: [{ status: 'closed', tally: 2 }],
+        nominations: [{ status: 'closed', tally: 2, votesNeeded: 2 }],
         voteThreshold: 2,
+        votesNeeded: 3,
         block: { seatId: b, votes: 2 },
       });
       expect(code(() => game.setHand(as('p1'), undefined, true))).toBe('NOT_ALLOWED');
       expect(code(() => game.startVote(id, {}))).toBe('NOT_ALLOWED');
+      game.nominate(as('p2'), undefined, a!);
+      expect(game.view('p0', false).nominations.map((n) => n.votesNeeded)).toEqual([2, 3]);
     });
 
     it('lets dead players vote once with their ghost vote', () => {

@@ -63,6 +63,36 @@ function useContinuousAngle(target: number | undefined): number {
   return next;
 }
 
+/** An arrow from the board centre towards a seat: small for the nominator, big for the running clock hand. */
+function ClockArrow({
+  testId,
+  length,
+  angle,
+  size,
+}: {
+  testId: string;
+  length: number;
+  angle: number;
+  size: 'small' | 'big';
+}) {
+  const big = size === 'big';
+  return (
+    <div
+      data-testid={testId}
+      aria-hidden
+      className="pointer-events-none absolute left-1/2 top-1/2 flex origin-left -translate-y-1/2 items-center motion-safe:transition-transform motion-safe:duration-500"
+      style={{ width: `${length}%`, transform: `rotate(${angle}rad)` }}
+    >
+      <span
+        className={`flex-1 rounded-full bg-gradient-to-r ${big ? 'h-1.5 from-amber-300/20 to-amber-300' : 'h-1 from-sky-300/20 to-sky-300'}`}
+      />
+      <span
+        className={`h-0 w-0 border-y-transparent ${big ? 'border-y-[9px] border-l-[16px] border-l-amber-300' : 'border-y-[6px] border-l-[10px] border-l-sky-300'}`}
+      />
+    </div>
+  );
+}
+
 /** Width of a seat card in % of the board, so seats grow with the board and shrink with the count. */
 function seatWidth(seats: number): number {
   if (seats <= 7) return 16;
@@ -121,8 +151,17 @@ export function TownSquare({
   );
   const seatAngle = (index: number) => (2 * Math.PI * index) / Math.max(count, 1) - Math.PI / 2;
   const showVote = game.phase === 'day' && nomination !== undefined;
-  const pointerIndex = pointer ? setup.seats.findIndex((s) => s.id === pointer) : -1;
+  const seatIndex = (seatId: string | undefined) =>
+    seatId ? setup.seats.findIndex((s) => s.id === seatId) : -1;
+  // Before the vote starts the big hand rests on the nominee; the count starts right after them.
+  const pointerIndex =
+    nomination?.status === 'closed' ? -1 : seatIndex(pointer ?? nomination?.nomineeSeatId);
+  const nominatorIndex = seatIndex(nomination?.nominatorSeatId);
   const handAngle = useContinuousAngle(pointerIndex >= 0 ? seatAngle(pointerIndex) : undefined);
+  const nominatorAngle = useContinuousAngle(
+    nominatorIndex >= 0 ? seatAngle(nominatorIndex) : undefined,
+  );
+  const handLength = layout.inner - layout.token - 2;
   const logo = safeImageUrl(setup.script?.meta.logo);
   const [menuSeatId, setMenuSeatId] = useState<string>();
   useEffect(() => {
@@ -137,16 +176,16 @@ export function TownSquare({
       <div
         className={`@container relative mx-auto aspect-square w-full ${fill ? '' : 'max-w-[40rem]'}`}
       >
-        {showVote && pointerIndex >= 0 && (
-          <div
-            data-testid="clock-hand"
-            aria-hidden
-            className="absolute left-1/2 top-1/2 h-1 origin-left -translate-y-1/2 rounded-full bg-gradient-to-r from-amber-300/10 to-amber-300/80 motion-safe:transition-transform motion-safe:duration-500"
-            style={{
-              width: `${layout.inner - layout.token - 2}%`,
-              transform: `rotate(${handAngle}rad)`,
-            }}
+        {showVote && nominatorIndex >= 0 && (
+          <ClockArrow
+            testId="nominator-hand"
+            length={handLength * 0.55}
+            angle={nominatorAngle}
+            size="small"
           />
+        )}
+        {showVote && pointerIndex >= 0 && (
+          <ClockArrow testId="clock-hand" length={handLength} angle={handAngle} size="big" />
         )}
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
           {game.phase !== 'setup' && (
@@ -208,13 +247,15 @@ export function TownSquare({
                 vote={
                   nomination && game.phase === 'day'
                     ? {
-                        raised: nomination.hands[seat.id] ?? false,
+                        raised:
+                          nomination.status !== 'closed' && (nomination.hands[seat.id] ?? false),
                         pointer: pointer === seat.id,
                         nominee: nomination.nomineeSeatId === seat.id,
                         nominator: nomination.nominatorSeatId === seat.id,
                       }
                     : undefined
                 }
+                onBlock={game.phase === 'day' && game.block?.seatId === seat.id}
                 roles={roles}
                 angle={angle}
                 layout={layout}
@@ -261,6 +302,7 @@ function Seat({
   role,
   revealedRole,
   vote,
+  onBlock,
   roles,
   angle,
   layout,
@@ -279,6 +321,7 @@ function Seat({
   /** End-of-game reveal: the character this seat really was (e.g. `Is the Clone`). */
   revealedRole: ResolvedRole | undefined;
   vote: SeatVote | undefined;
+  onBlock: boolean;
   roles: Map<string, ResolvedRole>;
   angle: number;
   layout: SeatLayout;
@@ -305,6 +348,7 @@ function Seat({
     seat.drunk && 'drunk',
     seat.poisoned && 'poisoned',
     vote?.nominee && 'nominated',
+    onBlock && 'on the block',
     vote?.raised && 'hand raised',
     voice.speaking && 'speaking',
     voice.muted && 'muted',
@@ -361,6 +405,14 @@ function Seat({
         {revealedRole && role && (
           <span className="max-w-full truncate text-[0.8em] text-slate-400">
             thought to be {role.name}
+          </span>
+        )}
+        {onBlock && (
+          <span
+            className="rounded bg-red-600 px-1 text-[0.7em] font-semibold uppercase text-white"
+            data-testid="on-the-block"
+          >
+            On the block
           </span>
         )}
         {vote?.nominee && <span className="text-[0.7em] uppercase text-red-300">Nominee</span>}

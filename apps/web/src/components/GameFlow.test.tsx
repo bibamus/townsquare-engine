@@ -96,11 +96,19 @@ const nomination = (overrides: Partial<NominationView> = {}): NominationView => 
   secondsPerSeat: 2,
   hands: {},
   multipliers: {},
+  votesNeeded: 1,
   ...overrides,
 });
 
 const day = (overrides: Partial<RoomState['game']> = {}) =>
-  makeState({ phase: 'day', nightNumber: 1, dayNumber: 1, voteThreshold: 1, ...overrides });
+  makeState({
+    phase: 'day',
+    nightNumber: 1,
+    dayNumber: 1,
+    voteThreshold: 1,
+    votesNeeded: 1,
+    ...overrides,
+  });
 
 describe('GamePanel', () => {
   it('starts, advances and ends the game', async () => {
@@ -156,6 +164,14 @@ describe('DayPanel', () => {
     expect(screen.getByText('Dead players cannot nominate.')).toBeTruthy();
   });
 
+  it('marks who has already nominated in the storyteller nominator list', () => {
+    const state = day({ nominations: [nomination({ status: 'closed', tally: 0 })] });
+    render(<DayPanel state={state} selfId="st" actions={gameActions()} onResult={vi.fn()} />);
+    const options = within(screen.getByLabelText('Nominator')).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toContain('Alice (has nominated)');
+    expect(options.map((o) => o.textContent)).toContain('Bob');
+  });
+
   it('points players to the town square to vote', () => {
     const state = day({ nominations: [nomination()] });
     render(<DayPanel state={state} selfId="c" actions={gameActions()} onResult={vi.fn()} />);
@@ -166,12 +182,18 @@ describe('DayPanel', () => {
 
   it('lets the storyteller start a hidden vote and execute', async () => {
     const actions = gameActions();
-    const state = day({ nominations: [nomination()], block: { seatId: 's2', votes: 2 } });
+    const state = day({
+      nominations: [nomination()],
+      block: { seatId: 's2', votes: 2 },
+      votesNeeded: 3,
+    });
     render(<DayPanel state={state} selfId="st" actions={actions} onResult={vi.fn()} />);
+    expect(screen.getByText(/3 votes needed to put a player on the block/)).toBeTruthy();
     expect(screen.getByTestId('block').textContent).toBe('On the block: Bob (2 votes)');
 
-    const hidden = screen.getByRole('checkbox', { name: /Hidden vote \(suggested\)/ });
-    expect((hidden as HTMLInputElement).checked).toBe(true);
+    const hidden = screen.getByRole('checkbox', { name: 'Hidden vote' });
+    expect((hidden as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(hidden);
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Start vote' }));
     await waitFor(() =>
@@ -224,18 +246,20 @@ describe('Vote overlay', () => {
           clockIndex: 1,
           hands: { s3: true },
           tally: 1,
+          votesNeeded: 3,
         }),
       ],
     });
     render(<TownSquare state={state} selfId="c" onSetHand={vi.fn(ok)} />);
     const vote = screen.getByRole('region', { name: 'Vote' });
     expect(within(vote).getByRole('status').textContent).toBe('Clock hand: Alice');
-    expect(within(vote).getByTestId('vote-tally').textContent).toBe('1 / 1 votes');
+    expect(within(vote).getByTestId('vote-tally').textContent).toBe('1 / 3 votes');
     expect(within(vote).getByRole('button', { name: /You voted/ })).toHaveProperty(
       'disabled',
       true,
     );
     expect(screen.getByTestId('clock-hand')).toBeTruthy();
+    expect(screen.getByTestId('nominator-hand')).toBeTruthy();
     expect(screen.getByRole('group', { name: /Cara.*hand raised/ })).toBeTruthy();
   });
 
@@ -248,6 +272,7 @@ describe('Vote overlay', () => {
     expect(within(vote).getByText('Last vote')).toBeTruthy();
     expect(within(vote).queryByRole('button')).toBeNull();
     expect(screen.queryByTestId('clock-hand')).toBeNull();
+    expect(screen.getByTestId('nominator-hand')).toBeTruthy();
 
     rerender(
       <TownSquare
@@ -258,9 +283,24 @@ describe('Vote overlay', () => {
     expect(screen.queryByRole('region', { name: 'Vote' })).toBeNull();
   });
 
+  it('lowers all hands and marks the block after a vote', () => {
+    const closed = nomination({ status: 'closed', hands: { s3: true }, tally: 1 });
+    render(
+      <TownSquare
+        state={day({ nominations: [closed], block: { seatId: 's2', votes: 1 } })}
+        selfId="c"
+      />,
+    );
+    expect(screen.queryByRole('group', { name: /hand raised/ })).toBeNull();
+    expect(screen.getByRole('group', { name: /Bob.*on the block/ })).toBeTruthy();
+    expect(screen.getAllByTestId('on-the-block')).toHaveLength(1);
+  });
+
   it('has no hand button for the storyteller', () => {
     const state = day({ nominations: [nomination()] });
     render(<TownSquare state={state} selfId="st" onSelectSeat={vi.fn()} />);
+    expect(screen.getByTestId('clock-hand')).toBeTruthy();
+    expect(screen.getByTestId('nominator-hand')).toBeTruthy();
     const vote = screen.getByRole('region', { name: 'Vote' });
     expect(within(vote).queryByRole('button')).toBeNull();
   });

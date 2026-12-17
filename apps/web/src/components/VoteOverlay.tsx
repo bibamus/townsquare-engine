@@ -14,7 +14,7 @@ export interface VoteOverlayProps {
 
 /** The current (or last) nomination in the middle of the town square. */
 export function VoteOverlay({ state, selfId, nomination, onSetHand, onResult }: VoteOverlayProps) {
-  const { game, setup } = state;
+  const { setup } = state;
   const [busy, setBusy] = useState(false);
   const names = seatNames(state);
   const name = (seatId: string | undefined) => (seatId && names.get(seatId)) ?? '—';
@@ -52,8 +52,8 @@ export function VoteOverlay({ state, selfId, nomination, onSetHand, onResult }: 
       </p>
       {nomination.status !== 'pending' && (
         <p className="text-sm text-slate-200" data-testid="vote-tally">
-          <span className="text-lg font-bold text-amber-200">{tally}</span> / {game.voteThreshold}{' '}
-          votes
+          <span className="text-lg font-bold text-amber-200">{tally}</span> /{' '}
+          {nomination.votesNeeded} votes
         </p>
       )}
       {!closed && (

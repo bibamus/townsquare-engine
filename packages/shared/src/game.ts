@@ -65,6 +65,8 @@ export interface NominationView {
   multipliers: Record<string, number>;
   /** Locked votes so far (absent for players while a hidden vote is running). */
   tally?: number;
+  /** Votes needed to put the nominee on the block (fixed once the vote is closed). */
+  votesNeeded: number;
 }
 
 export interface BlockView {
@@ -85,6 +87,8 @@ export interface GameView {
   block: BlockView | null;
   /** Votes needed to put someone on the block (half the living players, rounded up). */
   voteThreshold: number;
+  /** Votes the next vote needs to put someone on the block, given who is on it already. */
+  votesNeeded: number;
   /** Today's execution: a seat, `null` for "nobody was executed", absent if undecided. */
   execution?: string | null;
   /** Only once the game has ended; `null` = no winner declared. */
@@ -96,6 +100,14 @@ export interface GameView {
 /** Votes needed to put a player on the block. */
 export function voteThreshold(aliveCount: number): number {
   return Math.ceil(aliveCount / 2);
+}
+
+/**
+ * Votes needed to put a player on the block: at least the threshold and more than the current
+ * block (a tie leaves nobody on the block).
+ */
+export function votesToBlock(threshold: number, block: Pick<BlockView, 'votes'> | null): number {
+  return block ? Math.max(threshold, block.votes + 1) : threshold;
 }
 
 /**

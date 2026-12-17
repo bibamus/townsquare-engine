@@ -12,6 +12,7 @@ export function gameView(overrides: Partial<GameView> = {}): GameView {
     nominations: [],
     block: null,
     voteThreshold: 0,
+    votesNeeded: 0,
     info: [],
     ...overrides,
   };

@@ -62,6 +62,31 @@ describe('SideRail', () => {
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Alpha' }), { key: 'ArrowUp' });
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: /Gamma/ }));
   });
+
+  it('drags movable drawers by their header, kept on screen, and resets on double-click', () => {
+    render(<Harness tabs={[{ ...tabs[0]!, movable: true }]} />);
+    const panel = screen.getByRole('tabpanel', { name: 'Alpha' });
+    const handle = screen.getByTestId('drag-a');
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: -500, clientY: 40 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 60, clientY: 40 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(panel.style.transform).toBe('translate(50px, 30px)');
+
+    // jsdom reports the panel at 0,0, so dragging up or left is clamped to the screen edge.
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: -500, clientY: -500 });
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    expect(panel.style.transform).toBe('translate(50px, 30px)');
+
+    fireEvent.doubleClick(handle);
+    expect(panel.style.transform).toBe('');
+  });
+
+  it('does not drag fixed drawers', () => {
+    render(<Harness tabs={tabs} />);
+    expect(screen.queryByTestId('drag-a')).toBeNull();
+  });
 });
 
 describe('Dialog', () => {

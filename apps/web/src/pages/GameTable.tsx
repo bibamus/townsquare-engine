@@ -136,6 +136,7 @@ export function GameTable({
     {
       id: 'voice',
       label: 'Voice',
+      movable: true,
       badges: [{ count: invites, label: 'private call requests', tone: 'violet' }],
       content: (
         <VoicePanel state={state} selfId={selfId} controller={voice} actions={connection.voice} />
@@ -144,6 +145,7 @@ export function GameTable({
     {
       id: 'chat',
       label: 'Chat',
+      movable: true,
       badges: [
         { count: unreadWhispers, label: 'unread whispers', tone: 'violet' },
         { count: unreadChat, label: 'unread messages' },
