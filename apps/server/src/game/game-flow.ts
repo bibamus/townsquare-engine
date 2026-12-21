@@ -69,6 +69,8 @@ export class GameFlow {
   private execution: string | null | undefined;
   private winner: Alignment | null | undefined;
   private info: InfoMessage[] = [];
+  /** Players asking to speak, in order. */
+  private speakQueue: string[] = [];
   private timer: unknown;
   private readonly scheduler: Scheduler;
   private readonly now: () => number;
@@ -127,6 +129,7 @@ export class GameFlow {
       throw new AppError('INVALID_PHASE', 'The game is not running');
     }
     this.stopTimer();
+    this.speakQueue = [];
     this.phase = 'ended';
     this.winner = winner;
     this.options.onPhaseChange?.(this.phase);
@@ -151,6 +154,7 @@ export class GameFlow {
 
   private clearDay(): void {
     this.stopTimer();
+    this.speakQueue = [];
     this.nominations = [];
     this.block = null;
     this.execution = undefined;
@@ -289,6 +293,14 @@ export class GameFlow {
       }
     }
 
+    // A hand raised to speak stays up as a vote for whoever may vote.
+    const hands = new Map<string, boolean>();
+    this.speakQueue = this.speakQueue.filter((playerId) => {
+      const seat = this.setup.seatOf(playerId);
+      if (!seat || (!seat.alive && seat.ghostVoteUsed)) return true;
+      hands.set(seat.id, true);
+      return false;
+    });
     this.nominations.push({
       id: randomUUID(),
       nominatorSeatId: nominator.id,
@@ -298,7 +310,7 @@ export class GameFlow {
       order: [],
       clockIndex: 0,
       secondsPerSeat: DEFAULT_VOTE_SECONDS,
-      hands: new Map(),
+      hands,
       multipliers: new Map(),
     });
   }
@@ -440,6 +452,32 @@ export class GameFlow {
   }
 
   // -------------------------------------------------------------------------
+  // Asking to speak
+  // -------------------------------------------------------------------------
+
+  /** Players raise or lower their own hand; the storyteller may lower anyone's. */
+  setSpeakHand(actor: Actor, playerId: string | undefined, raised: boolean): void {
+    if (actor.isStoryteller) {
+      if (raised) throw new AppError('FORBIDDEN', 'The storyteller does not raise a hand');
+      if (!playerId) throw new AppError('VALIDATION_ERROR', 'Choose whose hand to lower');
+    } else if (playerId && playerId !== actor.playerId) {
+      throw new AppError('FORBIDDEN', 'You can only raise your own hand');
+    }
+    const target = playerId ?? actor.playerId;
+    if (!raised) this.removeParticipant(target);
+    else if (!this.speakQueue.includes(target)) this.speakQueue.push(target);
+  }
+
+  clearSpeakQueue(): void {
+    this.speakQueue = [];
+  }
+
+  /** Forget a player who left the room. */
+  removeParticipant(playerId: string): void {
+    this.speakQueue = this.speakQueue.filter((id) => id !== playerId);
+  }
+
+  // -------------------------------------------------------------------------
   // View
   // -------------------------------------------------------------------------
 
@@ -456,6 +494,7 @@ export class GameFlow {
       info: (isStoryteller ? this.info : this.info.filter((m) => m.playerId === viewerId)).map(
         (m) => ({ ...m }),
       ),
+      speakQueue: [...this.speakQueue],
     };
     if (this.execution !== undefined) view.execution = this.execution;
     if (this.phase === 'ended') view.winner = this.winner ?? null;

@@ -99,6 +99,11 @@ export const setHandPayloadSchema = z.object({
   seatId: seatIdSchema.optional(),
 });
 export const executePayloadSchema = z.object({ seatId: seatIdSchema.nullable() });
+export const setSpeakHandPayloadSchema = z.object({
+  raised: z.boolean(),
+  /** Storyteller only: lower this player's hand. */
+  playerId: idSchema.optional(),
+});
 
 // Chat
 export const sendChatPayloadSchema = z.object({
@@ -165,6 +170,7 @@ export type NominatePayload = z.infer<typeof nominatePayloadSchema>;
 export type StartVotePayload = z.infer<typeof startVotePayloadSchema>;
 export type SetMultiplierPayload = z.infer<typeof setMultiplierPayloadSchema>;
 export type SetHandPayload = z.infer<typeof setHandPayloadSchema>;
+export type SetSpeakHandPayload = z.infer<typeof setSpeakHandPayloadSchema>;
 
 export type SetAlivePayload = z.infer<typeof setAlivePayloadSchema>;
 export type SetStatusPayload = z.infer<typeof setStatusPayloadSchema>;
@@ -293,6 +299,12 @@ export interface ClientToServerEvents {
   'vote:setHand': (payload: SetHandPayload, ack: Ack) => void;
   /** Storyteller only: execute a seat (`null` = nobody is executed today). */
   'day:execute': (payload: { seatId: string | null }, ack: Ack) => void;
+
+  // Asking to speak — any phase.
+  /** Players raise / lower their own hand; the storyteller can only lower someone's. */
+  'speak:setHand': (payload: SetSpeakHandPayload, ack: Ack) => void;
+  /** Storyteller only: lower every hand. */
+  'speak:clear': (ack: Ack) => void;
 
   // Chat — everyone.
   /** Post to the town chat, or whisper to one participant (the storyteller can read it). */

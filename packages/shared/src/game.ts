@@ -95,6 +95,8 @@ export interface GameView {
   winner?: Alignment | null;
   /** Players: messages addressed to them. Storyteller: every message sent. */
   info: InfoMessage[];
+  /** Players asking to speak (player IDs), in the order they raised their hand. */
+  speakQueue: string[];
 }
 
 /** Votes needed to put a player on the block. */

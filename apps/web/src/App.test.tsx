@@ -238,6 +238,46 @@ describe('App', () => {
     });
   });
 
+  it('raises the hand to speak, and votes with Space during a nomination', () => {
+    localStorage.setItem('tse:session:ABC234', JSON.stringify(session));
+    window.history.replaceState(null, '', '/room/ABC234');
+    mockFetch({});
+    render(<App />);
+    const seats = [{ id: 's1', playerId: 'p1', alive: true, ghostVoteUsed: false, reminders: [] }];
+    const seated: RoomState = { ...roomState, setup: { ...roomState.setup, seats } };
+    act(() => latestSocket().receive('room:state', seated));
+    const events = () => latestSocket().emitted.map((e) => [e.event, e.args[0]]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Raise your hand to speak (Space)' }));
+    expect(events().at(-1)).toEqual(['speak:setHand', { raised: true }]);
+    act(() =>
+      latestSocket().receive('room:state', { ...seated, game: gameView({ speakQueue: ['p1'] }) }),
+    );
+    expect(
+      screen.getByRole('button', { name: 'Lower your hand' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    fireEvent.keyDown(window, { code: 'Space' });
+    expect(events().at(-1)).toEqual(['speak:setHand', { raised: false }]);
+
+    const nomination = {
+      id: 'n1',
+      nominatorSeatId: 's1',
+      nomineeSeatId: 's1',
+      status: 'pending' as const,
+      hidden: false,
+      order: [],
+      clockIndex: 0,
+      secondsPerSeat: 2,
+      hands: { s1: true },
+      multipliers: {},
+      votesNeeded: 1,
+    };
+    const day = gameView({ phase: 'day', dayNumber: 1, nightNumber: 1, nominations: [nomination] });
+    act(() => latestSocket().receive('room:state', { ...seated, game: day }));
+    fireEvent.keyDown(window, { code: 'Space' });
+    expect(events().at(-1)).toEqual(['vote:setHand', { raised: false }]);
+  });
+
   it('leaves the room', async () => {
     localStorage.setItem('tse:session:ABC234', JSON.stringify(session));
     window.history.replaceState(null, '', '/room/ABC234');

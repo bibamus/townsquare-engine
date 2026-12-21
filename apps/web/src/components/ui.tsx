@@ -294,9 +294,15 @@ export function Dialog({
 export function IconButton({
   label,
   pressed,
+  pressedTone = 'off',
   children,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; pressed?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  pressed?: boolean;
+  /** `off`: pressed means something is switched off (red); `on`: it is active (amber). */
+  pressedTone?: 'off' | 'on';
+}) {
   return (
     <button
       type="button"
@@ -306,7 +312,9 @@ export function IconButton({
       {...rest}
       className={`flex h-10 w-10 items-center justify-center rounded-full border transition disabled:opacity-50 ${
         pressed
-          ? 'border-red-400/60 bg-red-500/20 text-red-200'
+          ? pressedTone === 'on'
+            ? 'border-amber-400/60 bg-amber-500/20 text-amber-200'
+            : 'border-red-400/60 bg-red-500/20 text-red-200'
           : 'border-slate-700 bg-slate-900/90 text-slate-200 hover:bg-slate-800'
       } ${rest.className ?? ''}`}
     >

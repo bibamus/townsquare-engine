@@ -34,7 +34,7 @@ export interface VideoPolicy {
 /** Holding this key talks in push-to-talk mode. */
 export const PUSH_TO_TALK_CODE = 'KeyV';
 
-function isTyping(target: EventTarget | null): boolean {
+export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
     target.isContentEditable ||

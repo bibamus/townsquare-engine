@@ -9,7 +9,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
 import { safeImageUrl } from '../lib/url.js';
-import { MicOff, PhoneCall } from 'lucide-react';
+import { Hand, MicOff, PhoneCall } from 'lucide-react';
 import { Token } from './Token.js';
 import { VoteOverlay } from './VoteOverlay.js';
 
@@ -256,6 +256,7 @@ export function TownSquare({
                     : undefined
                 }
                 onBlock={game.phase === 'day' && game.block?.seatId === seat.id}
+                speakPosition={game.speakQueue.indexOf(seat.playerId) + 1 || undefined}
                 roles={roles}
                 angle={angle}
                 layout={layout}
@@ -303,6 +304,7 @@ function Seat({
   revealedRole,
   vote,
   onBlock,
+  speakPosition,
   roles,
   angle,
   layout,
@@ -322,6 +324,8 @@ function Seat({
   revealedRole: ResolvedRole | undefined;
   vote: SeatVote | undefined;
   onBlock: boolean;
+  /** Place in the queue of players asking to speak (1 = next). */
+  speakPosition: number | undefined;
   roles: Map<string, ResolvedRole>;
   angle: number;
   layout: SeatLayout;
@@ -360,6 +364,7 @@ function Seat({
     vote?.nominee && 'nominated',
     onBlock && 'on the block',
     vote?.raised && 'hand raised',
+    speakPosition && `asking to speak (${speakPosition})`,
     voice.speaking && 'speaking',
     voice.muted && 'muted',
     voice.away && 'talking privately',
@@ -440,6 +445,17 @@ function Seat({
       {vote?.raised && (
         <span className="absolute -left-2 -top-2 text-lg" title="Hand raised" aria-hidden>
           ✋
+        </span>
+      )}
+      {speakPosition && (
+        <span
+          className="absolute -right-2 -top-2 flex items-center gap-0.5 rounded-full bg-amber-400 px-1 text-xs font-bold text-slate-950 shadow"
+          title={`Asking to speak (${speakPosition})`}
+          data-testid="speak-hand"
+          aria-hidden
+        >
+          <Hand size={12} />
+          {speakPosition}
         </span>
       )}
       {(voice.muted || voice.away) && (

@@ -34,6 +34,7 @@ describe('RoomManager', () => {
         voteThreshold: 0,
         votesNeeded: 0,
         info: [],
+        speakQueue: [],
       },
       voice: {
         available: false,

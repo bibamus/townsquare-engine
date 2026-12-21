@@ -421,4 +421,49 @@ describe('GameFlow', () => {
       expect(seats[0]?.revealedRoleId).toBeUndefined();
     });
   });
+
+  describe('asking to speak', () => {
+    it('queues raised hands in order; the storyteller can only lower them', () => {
+      const { game } = create();
+      game.setSpeakHand(as('p2'), undefined, true);
+      game.setSpeakHand(as('p0'), undefined, true);
+      game.setSpeakHand(as('p2'), undefined, true);
+      expect(game.view('p1', false).speakQueue).toEqual(['p2', 'p0']);
+      expect(code(() => game.setSpeakHand(as('p1'), 'p0', false))).toBe('FORBIDDEN');
+      expect(code(() => game.setSpeakHand(ST, 'p0', true))).toBe('FORBIDDEN');
+      expect(code(() => game.setSpeakHand(ST, undefined, false))).toBe('VALIDATION_ERROR');
+      game.setSpeakHand(ST, 'p2', false);
+      expect(game.view('st', true).speakQueue).toEqual(['p0']);
+      game.removeParticipant('p0');
+      expect(game.view('st', true).speakQueue).toEqual([]);
+      game.setSpeakHand(as('p1'), undefined, true);
+      game.clearSpeakQueue();
+      expect(game.view('st', true).speakQueue).toEqual([]);
+    });
+
+    it('lowers every hand when the phase changes', () => {
+      const { game } = create();
+      game.setSpeakHand(as('p0'), undefined, true);
+      game.start();
+      expect(game.view('st', true).speakQueue).toEqual([]);
+      game.setSpeakHand(as('p0'), undefined, true);
+      game.advance();
+      expect(game.view('st', true).speakQueue).toEqual([]);
+      game.setSpeakHand(as('p0'), undefined, true);
+      game.end(null);
+      expect(game.view('st', true).speakQueue).toEqual([]);
+    });
+
+    it('turns raised hands into votes when a nomination opens, for those who can vote', () => {
+      const { game, setup, seatIds } = startedDay();
+      setup.setAlive(seatIds[2]!, false);
+      setup.setAlive(seatIds[3]!, false);
+      setup.setGhostVote(seatIds[3]!, true);
+      for (const id of ['p0', 'p2', 'p3']) game.setSpeakHand(as(id), undefined, true);
+      game.nominate(as('p1'), undefined, seatIds[0]!);
+      const view = game.view('st', true);
+      expect(view.nominations[0]!.hands).toEqual({ [seatIds[0]!]: true, [seatIds[2]!]: true });
+      expect(view.speakQueue).toEqual(['p3']);
+    });
+  });
 });

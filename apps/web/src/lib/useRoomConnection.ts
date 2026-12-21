@@ -133,6 +133,9 @@ export interface GameActions {
   setMultiplier: (nominationId: string, seatId: string, multiplier: number) => Promise<AckResponse>;
   setHand: (raised: boolean, seatId?: string) => Promise<AckResponse>;
   execute: (seatId: string | null) => Promise<AckResponse>;
+  /** Ask to speak (players), or lower someone's hand (storyteller: pass `playerId`). */
+  setSpeakHand: (raised: boolean, playerId?: string) => Promise<AckResponse>;
+  clearSpeakQueue: () => Promise<AckResponse>;
 }
 
 const notConnected: Extract<AckResponse, { ok: false }> = {
@@ -282,6 +285,8 @@ export function useRoomConnection(
         emit('vote:setMultiplier', { nominationId, seatId, multiplier }),
       setHand: (raised, seatId) => emit('vote:setHand', { raised, seatId }),
       execute: (seatId) => emit('day:execute', { seatId }),
+      setSpeakHand: (raised, playerId) => emit('speak:setHand', { raised, playerId }),
+      clearSpeakQueue: () => emit('speak:clear'),
     }),
     [emit],
   );

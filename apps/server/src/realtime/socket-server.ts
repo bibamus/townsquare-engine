@@ -22,6 +22,7 @@ import {
   setBagPayloadSchema,
   setGhostVotePayloadSchema,
   setHandPayloadSchema,
+  setSpeakHandPayloadSchema,
   setMultiplierPayloadSchema,
   setNoteRolePayloadSchema,
   setStatusPayloadSchema,
@@ -380,6 +381,15 @@ export function attachSocketServer(
     });
     socket.on('day:execute', (payload, ack) => {
       gameAction(ack, (game) => game.execute(parsePayload(executePayloadSchema, payload).seatId));
+    });
+    socket.on('speak:setHand', (payload, ack) => {
+      playerAction(ack, (game, actor) => {
+        const { playerId: target, raised } = parsePayload(setSpeakHandPayloadSchema, payload);
+        game.setSpeakHand(actor, target, raised);
+      });
+    });
+    socket.on('speak:clear', (ack) => {
+      gameAction(ack, (game) => game.clearSpeakQueue());
     });
 
     // Chat messages are pushed on their own, so the history is not resent with every state.

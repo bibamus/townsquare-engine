@@ -35,6 +35,7 @@ describe('permissions', () => {
       ['vote:start', { nominationId }],
       ['vote:setMultiplier', { nominationId, seatId, multiplier: 2 }],
       ['day:execute', { seatId }],
+      ['speak:clear'],
       ['grimoire:setAlive', { seatId, alive: false }],
       ['grimoire:setStatus', { seatId, drunk: true }],
       ['grimoire:restoreGhostVotes'],
@@ -202,6 +203,41 @@ describe('permissions', () => {
     await st.ok('nomination:cancel', { nominationId: st.state.game.nominations[1]!.id });
     await table.sync();
     expect(st.state.game.nominations).toHaveLength(1);
+  });
+});
+
+describe('asking to speak', () => {
+  it('queues raised hands for everyone to see; only the storyteller lowers others', async () => {
+    const { table } = await dayOne();
+    const { st } = table;
+    const [alice, bob, carol] = ['Alice', 'Bob', 'Carol'].map((n) => table.player(n));
+    await carol!.ok('speak:setHand', { raised: true });
+    await alice!.ok('speak:setHand', { raised: true });
+    await bob!.ok('speak:setHand', { raised: true });
+    const queue = [carol!.playerId, alice!.playerId, bob!.playerId];
+    await table.everyone((s) => s.game.speakQueue.length === 3, 'three raised hands');
+    expect(st.state.game.speakQueue).toEqual(queue);
+
+    expect(await bob!.fails('speak:setHand', { raised: false, playerId: carol!.playerId })).toBe(
+      'FORBIDDEN',
+    );
+    expect(await st.fails('speak:setHand', { raised: true, playerId: carol!.playerId })).toBe(
+      'FORBIDDEN',
+    );
+    await st.ok('speak:setHand', { raised: false, playerId: carol!.playerId });
+    await st.ok('room:kick', { playerId: bob!.playerId });
+    await table.sync();
+    expect(st.state.game.speakQueue).toEqual([alice!.playerId]);
+
+    // Alice's raised hand becomes her vote.
+    await table.nominate('Dave', 'Erin');
+    expect(st.state.game.speakQueue).toEqual([]);
+    expect(st.state.game.nominations[0]!.hands).toEqual({ [table.seat('Alice')]: true });
+
+    await carol!.ok('speak:setHand', { raised: true });
+    await st.ok('speak:clear');
+    await table.sync();
+    expect(st.state.game.speakQueue).toEqual([]);
   });
 });
 

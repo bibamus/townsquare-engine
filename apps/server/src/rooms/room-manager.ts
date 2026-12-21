@@ -394,6 +394,7 @@ export class RoomManager {
     this.sessions.delete(player.sessionToken);
     room.players.delete(playerId);
     room.setup.removeSeat(playerId);
+    room.game.removeParticipant(playerId);
     room.voice.removeParticipant(playerId);
     this.updateEmptySince(room);
   }

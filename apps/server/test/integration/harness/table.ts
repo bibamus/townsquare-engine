@@ -21,6 +21,7 @@ function publicFingerprint(state: RoomState): string {
     block: state.game.block,
     execution: state.game.execution,
     winner: state.game.winner,
+    speakQueue: state.game.speakQueue,
   });
 }
 

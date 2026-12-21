@@ -14,6 +14,7 @@ export function gameView(overrides: Partial<GameView> = {}): GameView {
     voteThreshold: 0,
     votesNeeded: 0,
     info: [],
+    speakQueue: [],
     ...overrides,
   };
 }

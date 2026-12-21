@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
+import { Hand } from 'lucide-react';
 import { SQUARE_CHANNEL_ID, type RoomState, type SeatView } from '@townsquare/shared';
 import { ActionMenu } from '../components/ActionMenu.js';
 import { ChatPanel, chatCounts } from '../components/ChatPanel.js';
@@ -21,6 +22,7 @@ import { SeatEditor } from '../components/SeatEditor.js';
 import { SeatNotes } from '../components/SeatNotes.js';
 import { SeatVoiceControls } from '../components/SeatVoiceControls.js';
 import { SetupPanel, type SetupResult } from '../components/SetupPanel.js';
+import { SpeakQueue } from '../components/SpeakQueue.js';
 import { TownSquare } from '../components/TownSquare.js';
 import { Dialog, IconButton, SideRail, type RailItem } from '../components/ui.js';
 import { VideoTile } from '../components/VideoTile.js';
@@ -31,7 +33,7 @@ import { privateCallMenu } from '../lib/privateCallMenu.js';
 import { safeImageUrl } from '../lib/url.js';
 import type { ConnectionStatus, RoomConnection } from '../lib/useRoomConnection.js';
 import { useChanged, useUnread } from '../lib/useUnread.js';
-import type { VoiceController } from '../lib/voice/useVoice.js';
+import { isTyping, type VoiceController } from '../lib/voice/useVoice.js';
 
 export interface GameTableProps {
   state: RoomState;
@@ -85,6 +87,32 @@ export function GameTable({
   const [notesSeatId, setNotesSeatId] = useState<string>();
   const selected = setup.seats.some((s) => s.id === selectedSeatId) ? selectedSeatId : undefined;
   const selectedPlayerId = setup.seats.find((s) => s.id === selected)?.playerId;
+
+  // Players ask to speak with a raised hand; during a nomination the same key votes.
+  const handRaised = game.speakQueue.includes(selfId);
+  const toggleSpeakHand = () => void connection.game.setSpeakHand(!handRaised).then(onResult);
+  const onSpaceKey = useEffectEvent(() => {
+    if (!ownSeat) return;
+    const open = game.phase === 'day' && game.nominations.find((n) => n.status !== 'closed');
+    if (open && (ownSeat.alive || !ownSeat.ghostVoteUsed)) {
+      void connection.game.setHand(!(open.hands[ownSeat.id] ?? false)).then(onResult);
+    } else {
+      toggleSpeakHand();
+    }
+  });
+  useEffect(() => {
+    if (isStoryteller) return;
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (isTyping(e.target) || (e.target instanceof HTMLElement && e.target.closest('button'))) {
+        return;
+      }
+      e.preventDefault();
+      onSpaceKey();
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, [isStoryteller]);
 
   const chat = chatCounts(connection.chat, selfId);
   const unreadWhispers = useUnread(chat.whispers, left === 'chat');
@@ -415,6 +443,7 @@ export function GameTable({
             {storytellerSpot}
           </ActionMenu>
         )}
+        <SpeakQueue state={state} selfId={selfId} actions={connection.game} onResult={onResult} />
       </div>
       <div
         className="absolute right-3 top-3 z-30 flex items-center gap-2"
@@ -458,6 +487,16 @@ export function GameTable({
         {state.voice.available && (
           <IconButton label="Settings" onClick={() => setDialog('settings')}>
             <SettingsIcon />
+          </IconButton>
+        )}
+        {!isStoryteller && ownSeat && (
+          <IconButton
+            label={handRaised ? 'Lower your hand' : 'Raise your hand to speak (Space)'}
+            pressed={handRaised}
+            pressedTone="on"
+            onClick={toggleSpeakHand}
+          >
+            <Hand size={20} aria-hidden />
           </IconButton>
         )}
         <IconButton label="Players" onClick={() => setDialog('players')}>

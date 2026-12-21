@@ -52,6 +52,10 @@ players and the storyteller.
       reaches you, private call request)
 - [x] Private notes on the town square: a guessed character and own reminder tokens per seat
       (_Notes…_ in the seat menu), shown dashed and only to the player who wrote them
+- [x] Raise a hand to speak (toolbar button or `Space`): everyone sees the queue with each
+      player's place in line; the storyteller can lower hands. A hand that is up when a
+      nomination opens counts as a vote for players who can vote, and `Space` toggles the
+      vote while a nomination is open
 
 ### Accessibility
 

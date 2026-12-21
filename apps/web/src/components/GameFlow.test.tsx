@@ -6,6 +6,7 @@ import { gameView, voiceView } from '../test/fixtures.js';
 import { DayPanel } from './DayPanel.js';
 import { GamePanel, NightOrderPanel } from './GamePanel.js';
 import { InfoComposer, InfoInbox } from './InfoPanel.js';
+import { SpeakQueue } from './SpeakQueue.js';
 import { TownSquare } from './TownSquare.js';
 
 afterEach(cleanup);
@@ -26,6 +27,8 @@ function gameActions(): GameActions {
     setMultiplier: vi.fn(ok),
     setHand: vi.fn(ok),
     execute: vi.fn(ok),
+    setSpeakHand: vi.fn(ok),
+    clearSpeakQueue: vi.fn(ok),
   };
 }
 
@@ -439,5 +442,36 @@ describe('InfoComposer and InfoInbox', () => {
     expect(within(items[0]!).getByLabelText('Grimoire snapshot').textContent).toContain('BETA');
     expect(items.at(-1)?.textContent).toContain('Hello there');
     expect(items.at(-1)?.textContent).toContain('👉 Bob');
+  });
+});
+
+describe('asking to speak', () => {
+  it('shows each raised hand with its place in line', () => {
+    render(<TownSquare state={makeState({ speakQueue: ['b', 'a'] })} selfId="c" />);
+    expect(screen.getByRole('group', { name: /^Bob, .*asking to speak \(1\)$/ })).toBeTruthy();
+    expect(screen.getByRole('group', { name: /^Alice, .*asking to speak \(2\)$/ })).toBeTruthy();
+    expect(screen.getAllByTestId('speak-hand').map((b) => b.textContent)).toEqual(['2', '1']);
+  });
+
+  it('lets the storyteller lower hands', async () => {
+    const actions = gameActions();
+    const state = makeState({ speakQueue: ['b', 'a'] });
+    const { rerender } = render(
+      <SpeakQueue state={state} selfId="st" actions={actions} onResult={vi.fn()} />,
+    );
+    const list = screen.getByRole('region', { name: 'Asking to speak' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['1.Bob×', '2.Alice×']);
+    fireEvent.click(screen.getByRole('button', { name: "Lower Bob's hand" }));
+    await waitFor(() => expect(actions.setSpeakHand).toHaveBeenCalledWith(false, 'b'));
+    fireEvent.click(screen.getByRole('button', { name: 'Lower all' }));
+    await waitFor(() => expect(actions.clearSpeakQueue).toHaveBeenCalled());
+
+    rerender(<SpeakQueue state={state} selfId="a" actions={actions} onResult={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /Lower/ })).toBeNull();
+    expect(screen.getByText('Alice (you)')).toBeTruthy();
   });
 });
