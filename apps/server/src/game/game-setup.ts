@@ -72,6 +72,11 @@ interface RoomLibrary {
   info: LibraryInfo;
 }
 
+interface Note {
+  roleId: string | undefined;
+  reminders: ReminderToken[];
+}
+
 const isSelection = (role: ResolvedRole, name: string) => hasSpecial(role, 'selection', name);
 
 /** Script, seating and character assignment of a room before the game starts. */
@@ -83,6 +88,8 @@ export class GameSetup {
   private tokenIds: string[] = [];
   /** Characters the storyteller put in the bag (may repeat); only the storyteller sees it. */
   private bag: string[] = [];
+  /** Players' private notes: player ID → seat ID → note. */
+  private notes = new Map<string, Map<string, Note>>();
   private readonly randomInt: RandomInt;
 
   constructor(private readonly options: GameSetupOptions) {
@@ -103,7 +110,10 @@ export class GameSetup {
   }
 
   removeSeat(playerId: string): void {
+    const seat = this.seats.find((s) => s.playerId === playerId);
     this.seats = this.seats.filter((s) => s.playerId !== playerId);
+    this.notes.delete(playerId);
+    if (seat) for (const notes of this.notes.values()) notes.delete(seat.id);
   }
 
   reorderSeats(seatIds: readonly string[]): void {
@@ -193,6 +203,13 @@ export class GameSetup {
     });
     for (const seat of this.seats) {
       seat.reminders = seat.reminders.filter((r) => r.roleId === null || this.findRole(r.roleId));
+    }
+    for (const [playerId, notes] of this.notes) {
+      for (const [seatId, note] of notes) {
+        if (note.roleId && !this.findScriptRole(note.roleId)) note.roleId = undefined;
+        note.reminders = note.reminders.filter((r) => r.roleId === null || this.findRole(r.roleId));
+        this.pruneNote(playerId, seatId);
+      }
     }
   }
 
@@ -369,6 +386,7 @@ export class GameSetup {
         reminders: [],
       });
     }
+    this.notes.clear();
   }
 
   /** Throws unless a script is loaded and every seat has a character. */
@@ -394,7 +412,17 @@ export class GameSetup {
   /** Places a reminder of a character on the script (or in play), or a custom note. */
   addReminder(seatId: string, roleId: string | null, text: string): ReminderToken {
     const seat = this.getSeat(seatId);
-    if (seat.reminders.length >= MAX_REMINDERS_PER_SEAT) {
+    const reminder = this.newReminder(seat.reminders, roleId, text);
+    seat.reminders.push(reminder);
+    return reminder;
+  }
+
+  private newReminder(
+    existing: readonly ReminderToken[],
+    roleId: string | null,
+    text: string,
+  ): ReminderToken {
+    if (existing.length >= MAX_REMINDERS_PER_SEAT) {
       throw new AppError(
         'VALIDATION_ERROR',
         `A seat can hold at most ${MAX_REMINDERS_PER_SEAT} reminders`,
@@ -409,9 +437,7 @@ export class GameSetup {
       }
       canonical = role.id;
     }
-    const reminder = { id: randomUUID(), roleId: canonical, text };
-    seat.reminders.push(reminder);
-    return reminder;
+    return { id: randomUUID(), roleId: canonical, text };
   }
 
   removeReminder(seatId: string, reminderId: string): void {
@@ -419,6 +445,68 @@ export class GameSetup {
     const before = seat.reminders.length;
     seat.reminders = seat.reminders.filter((r) => r.id !== reminderId);
     if (seat.reminders.length === before) throw new AppError('NOT_FOUND', 'Reminder not found');
+  }
+
+  // -------------------------------------------------------------------------
+  // Player notes
+  // -------------------------------------------------------------------------
+
+  /** The character a player suspects on a seat (`null` clears the guess). */
+  setNoteRole(playerId: string, seatId: string, roleId: string | null): void {
+    this.getSeat(seatId);
+    let canonical: string | undefined;
+    if (roleId !== null) {
+      const role = this.findScriptRole(roleId);
+      if (!role || !SEAT_TEAMS.includes(role.team)) {
+        throw new AppError('ROLE_NOT_FOUND', 'This character is not on the script');
+      }
+      canonical = role.id;
+    }
+    this.note(playerId, seatId).roleId = canonical;
+    this.pruneNote(playerId, seatId);
+  }
+
+  addNoteReminder(
+    playerId: string,
+    seatId: string,
+    roleId: string | null,
+    text: string,
+  ): ReminderToken {
+    this.getSeat(seatId);
+    const note = this.note(playerId, seatId);
+    try {
+      const reminder = this.newReminder(note.reminders, roleId, text);
+      note.reminders.push(reminder);
+      return reminder;
+    } finally {
+      this.pruneNote(playerId, seatId);
+    }
+  }
+
+  removeNoteReminder(playerId: string, seatId: string, reminderId: string): void {
+    const note = this.notes.get(playerId)?.get(seatId);
+    const before = note?.reminders.length ?? 0;
+    if (note) note.reminders = note.reminders.filter((r) => r.id !== reminderId);
+    if ((note?.reminders.length ?? 0) === before) {
+      throw new AppError('NOT_FOUND', 'Reminder not found');
+    }
+    this.pruneNote(playerId, seatId);
+  }
+
+  private note(playerId: string, seatId: string): Note {
+    let notes = this.notes.get(playerId);
+    if (!notes) this.notes.set(playerId, (notes = new Map()));
+    let note = notes.get(seatId);
+    if (!note) notes.set(seatId, (note = { roleId: undefined, reminders: [] }));
+    return note;
+  }
+
+  /** Forgets empty notes. */
+  private pruneNote(playerId: string, seatId: string): void {
+    const notes = this.notes.get(playerId);
+    const note = notes?.get(seatId);
+    if (note && !note.roleId && note.reminders.length === 0) notes!.delete(seatId);
+    if (notes?.size === 0) this.notes.delete(playerId);
   }
 
   getSeat(seatId: string): Seat {
@@ -538,6 +626,13 @@ export class GameSetup {
         const role = r.roleId === null ? undefined : this.findRole(r.roleId);
         return role !== undefined && hasPublicReminders(role);
       });
+    }
+    const note = this.notes.get(viewerId)?.get(seat.id);
+    if (note) {
+      view.note = {
+        ...(note.roleId && { roleId: note.roleId }),
+        reminders: note.reminders.map((r) => ({ ...r })),
+      };
     }
     return view;
   }

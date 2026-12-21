@@ -18,6 +18,7 @@ import { LobbyView } from '../components/LobbyView.js';
 import { MyCharacter, RoleLine, ScriptSheet } from '../components/ScriptSheet.js';
 import { ScriptPanel } from '../components/ScriptPanel.js';
 import { SeatEditor } from '../components/SeatEditor.js';
+import { SeatNotes } from '../components/SeatNotes.js';
 import { SeatVoiceControls } from '../components/SeatVoiceControls.js';
 import { SetupPanel, type SetupResult } from '../components/SetupPanel.js';
 import { TownSquare } from '../components/TownSquare.js';
@@ -81,6 +82,7 @@ export function GameTable({
   const openDialog =
     (dialog === 'setup' || dialog === 'script') && !storytellerSetup ? undefined : dialog;
   const [selectedSeatId, setSelectedSeatId] = useState<string>();
+  const [notesSeatId, setNotesSeatId] = useState<string>();
   const selected = setup.seats.some((s) => s.id === selectedSeatId) ? selectedSeatId : undefined;
   const selectedPlayerId = setup.seats.find((s) => s.id === selected)?.playerId;
 
@@ -266,8 +268,11 @@ export function GameTable({
   const seatedIds = new Set(setup.seats.map((s) => s.playerId));
   const ownChannel = state.voice.channels.find((c) => c.memberIds.includes(selfId));
   const inPrivate = ownChannel !== undefined && ownChannel.id !== SQUARE_CHANNEL_ID;
-  const seatMenu = (seat: SeatView) =>
-    privateCallMenu(state, selfId, seat.playerId, connection.voice, onResult);
+  const notesSeat = setup.seats.find((s) => s.id === notesSeatId);
+  const seatMenu = (seat: SeatView) => [
+    ...privateCallMenu(state, selfId, seat.playerId, connection.voice, onResult),
+    ...(isStoryteller ? [] : [{ label: 'Notes…', onClick: () => setNotesSeatId(seat.id) }]),
+  ];
   // The storyteller has no seat; players reach them through their tile in the top left corner.
   const storytellerMenu = isStoryteller
     ? []
@@ -570,6 +575,19 @@ export function GameTable({
       {openDialog === 'script' && (
         <Dialog title="Script" onClose={() => setDialog(undefined)}>
           <ScriptPanel state={state} actions={connection.setup} onResult={onResult} />
+        </Dialog>
+      )}
+      {notesSeat && !isStoryteller && (
+        <Dialog
+          title={`Notes: ${names.get(notesSeat.playerId) ?? 'Unknown'}`}
+          onClose={() => setNotesSeatId(undefined)}
+        >
+          <SeatNotes
+            state={state}
+            seatId={notesSeat.id}
+            actions={connection.notes}
+            onResult={onResult}
+          />
         </Dialog>
       )}
       {openDialog === 'setup' && (

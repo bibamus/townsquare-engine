@@ -52,6 +52,7 @@ export function Token({
   size = 'md',
   dead = false,
   showName = false,
+  dashed = false,
 }: {
   role: Pick<Role, 'name' | 'team' | 'image'> | undefined;
   alignment?: Alignment;
@@ -59,6 +60,8 @@ export function Token({
   dead?: boolean;
   /** Print the character name on the token, like a physical token. */
   showName?: boolean;
+  /** A player's own note rather than something the game shows. */
+  dashed?: boolean;
 }) {
   const image = role ? safeImageUrl(tokenImage(role, alignment)) : undefined;
   const [failed, setFailed] = useState<string>();
@@ -78,8 +81,9 @@ export function Token({
 
   return (
     <span
-      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-slate-800 font-semibold text-slate-100 ${ring} ${SIZES[size]} ${dead ? 'opacity-60 grayscale' : ''}`}
+      className={`relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-slate-800 font-semibold text-slate-100 ${ring} ${SIZES[size]} ${dead ? 'opacity-60 grayscale' : ''} ${dashed ? 'border-dashed opacity-80' : ''}`}
       data-alignment={actual}
+      data-note={dashed || undefined}
       aria-hidden
     >
       {showImage ? (

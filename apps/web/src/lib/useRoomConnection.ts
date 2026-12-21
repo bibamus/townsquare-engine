@@ -30,6 +30,7 @@ export interface RoomConnection {
   kick: (playerId: string) => Promise<AckResponse>;
   setup: SetupActions;
   grimoire: GrimoireActions;
+  notes: NoteActions;
   game: GameActions;
   /** Town chat and the whispers this participant may read, oldest first. */
   chat: ChatMessage[];
@@ -106,6 +107,13 @@ export interface GrimoireActions {
   removeReminder: (seatId: string, reminderId: string) => Promise<AckResponse>;
   setGhostVote: (seatId: string, used: boolean) => Promise<AckResponse>;
   restoreGhostVotes: () => Promise<AckResponse>;
+}
+
+/** A player's private notes about seats. */
+export interface NoteActions {
+  setRole: (seatId: string, roleId: string | null) => Promise<AckResponse>;
+  addReminder: (seatId: string, roleId: string | null, text: string) => Promise<AckResponse>;
+  removeReminder: (seatId: string, reminderId: string) => Promise<AckResponse>;
 }
 
 /** Game flow actions; nominating and raising hands are open to players. */
@@ -249,6 +257,15 @@ export function useRoomConnection(
     [emit],
   );
 
+  const notes = useMemo<NoteActions>(
+    () => ({
+      setRole: (seatId, roleId) => emit('notes:setRole', { seatId, roleId }),
+      addReminder: (seatId, roleId, text) => emit('notes:addReminder', { seatId, roleId, text }),
+      removeReminder: (seatId, reminderId) => emit('notes:removeReminder', { seatId, reminderId }),
+    }),
+    [emit],
+  );
+
   const game = useMemo<GameActions>(
     () => ({
       start: () => emit('game:start'),
@@ -317,6 +334,7 @@ export function useRoomConnection(
     kick,
     setup,
     grimoire,
+    notes,
     game,
     chat,
     sendChat,

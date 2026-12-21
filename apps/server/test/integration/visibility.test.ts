@@ -63,6 +63,24 @@ describe('private information', () => {
     }
   });
 
+  it('keeps player notes private to their author', async () => {
+    const { table, roles } = await startedGame();
+    const alice = table.player('Alice');
+    const bob = table.seat('Bob');
+    await alice.ok('notes:setRole', { seatId: bob, roleId: roles['Erin']! });
+    const state = await alice.ok('notes:addReminder', { seatId: bob, roleId: null, text: 'Liar?' });
+    expect(state.setup.seats.find((s) => s.id === bob)?.note).toEqual({
+      roleId: roles['Erin'],
+      reminders: [expect.objectContaining({ roleId: null, text: 'Liar?' })],
+    });
+    expect(await table.st.fails('notes:setRole', { seatId: bob, roleId: null })).toBe('FORBIDDEN');
+
+    await table.kill('Carol');
+    for (const client of table.all.filter((c) => c !== alice)) {
+      expect(client.state.setup.seats.every((s) => s.note === undefined)).toBe(true);
+    }
+  });
+
   it('delivers info messages and grimoire snapshots only to their recipients', async () => {
     const { table, roles } = await startedGame();
     const { st } = table;

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { GameView } from './game.js';
-import type { ReminderToken } from './grimoire.js';
+import type { ReminderToken, SeatNote } from './grimoire.js';
 import type { VoiceView } from './voice.js';
 import type {
   Alignment,
@@ -110,6 +110,8 @@ export interface SeatView {
   drunk?: boolean;
   /** Storyteller only. */
   poisoned?: boolean;
+  /** The viewer's own notes about this seat (players only; nobody else sees them). */
+  note?: SeatNote;
 }
 
 export interface LibraryInfo {

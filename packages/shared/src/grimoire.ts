@@ -10,6 +10,12 @@ export interface ReminderToken {
   text: string;
 }
 
+/** A player's private notes about a seat: the character they suspect and own reminder tokens. */
+export interface SeatNote {
+  roleId?: string;
+  reminders: ReminderToken[];
+}
+
 export interface ReminderOption {
   roleId: string;
   text: string;

@@ -239,6 +239,16 @@ export class RoomManager {
     return room.setup;
   }
 
+  /** The room's game setup, for a player's own notes (the storyteller has the grimoire). */
+  notesFor(roomCode: string, actorId: string): GameSetup {
+    const room = this.requireRoom(roomCode);
+    this.requirePlayer(roomCode, actorId);
+    if (room.storytellerId === actorId) {
+      throw new AppError('FORBIDDEN', 'The storyteller keeps notes in the grimoire');
+    }
+    return room.setup;
+  }
+
   /** The room's game flow, for storyteller-only actions. */
   gameFor(roomCode: string, actorId: string): GameFlow {
     return this.requireStoryteller(roomCode, actorId).game;

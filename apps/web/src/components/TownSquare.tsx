@@ -338,10 +338,20 @@ function Seat({
     left: `${50 + radius * Math.cos(angle + angleOffset)}%`,
     top: `${50 + radius * Math.sin(angle + angleOffset)}%`,
   });
-  const shown = revealedRole ?? role;
+  const actual = revealedRole ?? role;
+  // A player's own guess stands in for a character they cannot see.
+  const guess = !actual && seat.note?.roleId ? roles.get(seat.note.roleId) : undefined;
+  const shown = actual ?? guess;
+  const reminders = [
+    ...seat.reminders.map((reminder) => ({ reminder, note: false })),
+    ...(seat.note?.reminders ?? []).map((reminder) => ({ reminder, note: true })),
+  ];
   const label = [
     name,
-    shown?.name,
+    actual?.name,
+    guess && `your guess: ${guess.name}`,
+    seat.note?.reminders.length &&
+      `${seat.note.reminders.length} ${seat.note.reminders.length === 1 ? 'note' : 'notes'}`,
     revealedRole && role && `thought to be ${role.name}`,
     seat.alive ? undefined : 'dead',
     !seat.alive && !seat.ghostVoteUsed && 'ghost vote',
@@ -367,7 +377,14 @@ function Seat({
         : '';
   const token = (
     <span className="relative block h-full w-full">
-      <Token role={shown} alignment={seat.alignment} size="fill" dead={!seat.alive} showName />
+      <Token
+        role={shown}
+        alignment={guess ? undefined : seat.alignment}
+        size="fill"
+        dead={!seat.alive}
+        showName
+        dashed={guess !== undefined}
+      />
       {!seat.alive && !seat.ghostVoteUsed && (
         <span className="absolute -bottom-1 -left-1" title="Ghost vote available" aria-hidden>
           <Marker title="Ghost vote" className="bg-slate-500" letter="V" />
@@ -530,21 +547,25 @@ function Seat({
           </ul>
         )}
       </div>
-      {seat.reminders.slice(0, MAX_VISIBLE_REMINDERS).map((reminder, i) => {
+      {reminders.slice(0, MAX_VISIBLE_REMINDERS).map(({ reminder, note }, i) => {
         const source = reminder.roleId ? roles.get(reminder.roleId) : undefined;
         const row = Math.floor(i / 2);
-        const offset = seat.reminders.length > 1 ? (i % 2 === 0 ? -0.09 : 0.09) : 0;
+        const offset = reminders.length > 1 ? (i % 2 === 0 ? -0.09 : 0.09) : 0;
+        const text = source ? `${source.name}: ${reminder.text}` : reminder.text;
         return (
           <div
             key={reminder.id}
             className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center"
             style={at(reminderAt(row), offset)}
-            title={source ? `${source.name}: ${reminder.text}` : reminder.text}
+            title={note ? `Your note – ${text}` : text}
+            data-note={note || undefined}
           >
             {source ? (
-              <Token role={source} size="xs" />
+              <Token role={source} size="xs" dashed={note} />
             ) : (
-              <span className="h-7 w-7 rounded-full border border-slate-500 bg-slate-700" />
+              <span
+                className={`h-7 w-7 rounded-full border border-slate-500 bg-slate-700 ${note ? 'border-dashed' : ''}`}
+              />
             )}
             <span className="max-w-16 truncate text-[0.6rem] leading-tight text-slate-300">
               {reminder.text}
@@ -552,12 +573,12 @@ function Seat({
           </div>
         );
       })}
-      {seat.reminders.length > MAX_VISIBLE_REMINDERS && (
+      {reminders.length > MAX_VISIBLE_REMINDERS && (
         <span
           className="absolute -translate-x-1/2 -translate-y-1/2 text-xs text-slate-400"
           style={at(reminderAt(MAX_VISIBLE_REMINDERS / 2))}
         >
-          +{seat.reminders.length - MAX_VISIBLE_REMINDERS}
+          +{reminders.length - MAX_VISIBLE_REMINDERS}
         </span>
       )}
     </li>

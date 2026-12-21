@@ -1,10 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ResolvedRole, RoomState } from '@townsquare/shared';
-import type { GrimoireActions } from '../lib/useRoomConnection.js';
+import type { GrimoireActions, NoteActions } from '../lib/useRoomConnection.js';
 import { gameView, voiceView } from '../test/fixtures.js';
 import { RichText } from './RichText.js';
 import { SeatEditor } from './SeatEditor.js';
+import { SeatNotes } from './SeatNotes.js';
 import { Token } from './Token.js';
 import { nearestAngle, TownSquare } from './TownSquare.js';
 
@@ -223,5 +224,61 @@ describe('SeatEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove reminder Beta global' }));
     await waitFor(() => expect(grimoire.removeReminder).toHaveBeenCalledWith('s1', 'r1'));
+  });
+});
+
+describe('player notes', () => {
+  const noted = () =>
+    makeState({
+      seats: [
+        {
+          id: 's1',
+          playerId: 'a',
+          roleId: 'alpha',
+          alive: true,
+          ghostVoteUsed: false,
+          reminders: [],
+        },
+        {
+          id: 's2',
+          playerId: 'b',
+          alive: true,
+          ghostVoteUsed: false,
+          reminders: [],
+          note: { roleId: 'beta', reminders: [{ id: 'n1', roleId: null, text: 'Liar?' }] },
+        },
+      ],
+    });
+
+  it('shows a guessed character and own reminders as notes', () => {
+    render(<TownSquare state={noted()} selfId="a" />);
+    expect(screen.getByRole('group', { name: 'Bob, your guess: BETA, 1 note' })).toBeTruthy();
+    expect(screen.getByTestId('token-s2').querySelector('[data-note]')?.textContent).toBe('BETA');
+    expect(screen.getByTitle('Your note – Liar?')).toBeTruthy();
+  });
+
+  it('edits the guess and reminders of a seat', async () => {
+    const ok = () => Promise.resolve({ ok: true as const });
+    const actions: NoteActions = {
+      setRole: vi.fn(ok),
+      addReminder: vi.fn(ok),
+      removeReminder: vi.fn(ok),
+    };
+    render(<SeatNotes state={noted()} seatId="s2" actions={actions} onResult={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Suspected character' }), {
+      target: { value: '' },
+    });
+    await waitFor(() => expect(actions.setRole).toHaveBeenCalledWith('s2', null));
+
+    const picker = screen.getByRole('combobox', { name: 'Note' });
+    fireEvent.change(picker, { target: { value: 'alpha|Alpha mark' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(actions.addReminder).toHaveBeenCalledWith('s2', 'alpha', 'Alpha mark'),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove note Liar?' }));
+    await waitFor(() => expect(actions.removeReminder).toHaveBeenCalledWith('s2', 'n1'));
   });
 });

@@ -60,6 +60,13 @@ export const removeReminderPayloadSchema = z.object({
 });
 export const setGhostVotePayloadSchema = z.object({ seatId: seatIdSchema, used: z.boolean() });
 
+// Player notes (same shapes as the grimoire's reminder payloads).
+export const setNoteRolePayloadSchema = z.object({
+  seatId: seatIdSchema,
+  /** `null` clears the guess. */
+  roleId: z.string().min(1).max(100).nullable(),
+});
+
 // Game flow
 export const endGamePayloadSchema = z.object({ winner: z.enum(['good', 'evil']).nullable() });
 export const sendInfoPayloadSchema = z.object({
@@ -164,6 +171,7 @@ export type SetStatusPayload = z.infer<typeof setStatusPayloadSchema>;
 export type SetAlignmentPayload = z.infer<typeof setAlignmentPayloadSchema>;
 export type AddReminderPayload = z.infer<typeof addReminderPayloadSchema>;
 export type RemoveReminderPayload = z.infer<typeof removeReminderPayloadSchema>;
+export type SetNoteRolePayload = z.infer<typeof setNoteRolePayloadSchema>;
 
 export type LoadScriptPayload = z.infer<typeof loadScriptPayloadSchema>;
 export type LoadEditionPayload = z.infer<typeof loadEditionPayloadSchema>;
@@ -251,6 +259,12 @@ export interface ClientToServerEvents {
   'grimoire:setGhostVote': (payload: SetGhostVotePayload, ack: Ack) => void;
   /** Return every spent ghost vote (`ability`/`ghost-votes`). */
   'grimoire:restoreGhostVotes': (ack: Ack) => void;
+
+  // Notes — players only; private to the player who writes them.
+  /** The character the player suspects on a seat (`null` clears it). */
+  'notes:setRole': (payload: SetNoteRolePayload, ack: Ack) => void;
+  'notes:addReminder': (payload: AddReminderPayload, ack: Ack) => void;
+  'notes:removeReminder': (payload: RemoveReminderPayload, ack: Ack) => void;
 
   // Game flow — storyteller only.
   /** Setup → first night. Every seat needs a character. */

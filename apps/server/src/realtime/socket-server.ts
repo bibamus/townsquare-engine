@@ -23,6 +23,7 @@ import {
   setGhostVotePayloadSchema,
   setHandPayloadSchema,
   setMultiplierPayloadSchema,
+  setNoteRolePayloadSchema,
   setStatusPayloadSchema,
   setTokensPayloadSchema,
   startVotePayloadSchema,
@@ -304,6 +305,32 @@ export function attachSocketServer(
     });
     socket.on('grimoire:restoreGhostVotes', (ack) => {
       setupAction(ack, (setup) => setup.restoreGhostVotes());
+    });
+
+    /** A player's own notes; only they see the result, so only they get a new state. */
+    const notesAction = (ack: Ack | undefined, action: (setup: GameSetup) => void) => {
+      handle(ack, () => {
+        action(rooms.notesFor(roomCode, playerId));
+        io.to(playerChannel(playerId)).emit('room:state', rooms.getState(roomCode, playerId));
+      });
+    };
+    socket.on('notes:setRole', (payload, ack) => {
+      notesAction(ack, (setup) => {
+        const { seatId, roleId } = parsePayload(setNoteRolePayloadSchema, payload);
+        setup.setNoteRole(playerId, seatId, roleId);
+      });
+    });
+    socket.on('notes:addReminder', (payload, ack) => {
+      notesAction(ack, (setup) => {
+        const { seatId, roleId, text } = parsePayload(addReminderPayloadSchema, payload);
+        setup.addNoteReminder(playerId, seatId, roleId, text);
+      });
+    });
+    socket.on('notes:removeReminder', (payload, ack) => {
+      notesAction(ack, (setup) => {
+        const { seatId, reminderId } = parsePayload(removeReminderPayloadSchema, payload);
+        setup.removeNoteReminder(playerId, seatId, reminderId);
+      });
     });
 
     socket.on('game:start', (ack) => gameAction(ack, (game) => game.start()));

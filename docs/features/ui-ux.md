@@ -50,6 +50,8 @@ players and the storyteller.
 - [ ] Short in-app help for nominating, voting and whispering
 - [ ] Optional sounds and browser notifications (nominated, private info received, vote
       reaches you, private call request)
+- [x] Private notes on the town square: a guessed character and own reminder tokens per seat
+      (_Notes…_ in the seat menu), shown dashed and only to the player who wrote them
 
 ### Accessibility
 

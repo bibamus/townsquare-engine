@@ -298,4 +298,44 @@ describe('GameSetup', () => {
     setup.loadScript(['t1', 'm1', 'd1']);
     expect(texts('st', true)).toEqual(['Global', 'Note']);
   });
+
+  it('keeps private player notes per player and seat', () => {
+    const { setup, ids, seatIds } = create(3);
+    setup.loadScript(['t1', 'm1', 'd1', 'tr']);
+    const [a, b, c] = seatIds();
+    const [p0, p1, p2] = ids;
+    setup.setNoteRole(p0!, b!, 'M1');
+    const guess = setup.addNoteReminder(p0!, b!, 't1', 'Wrong');
+    setup.addNoteReminder(p0!, c!, null, 'Claims T1');
+    expect(code(() => setup.setNoteRole(p0!, b!, 'fab'))).toBe('ROLE_NOT_FOUND');
+    expect(code(() => setup.addNoteReminder(p0!, b!, 't1', 'Nope'))).toBe('VALIDATION_ERROR');
+    expect(code(() => setup.setNoteRole(p0!, 'nope', 't1'))).toBe('SEAT_NOT_FOUND');
+
+    const notes = (viewer: string, st = false) => setup.view(viewer, st).seats.map((s) => s.note);
+    expect(notes(p0!)).toEqual([
+      undefined,
+      { roleId: 'm1', reminders: [{ id: guess.id, roleId: 't1', text: 'Wrong' }] },
+      { reminders: [expect.objectContaining({ roleId: null, text: 'Claims T1' })] },
+    ]);
+    expect(notes(p1!)).toEqual([undefined, undefined, undefined]);
+    expect(notes('st', true)).toEqual([undefined, undefined, undefined]);
+    expect(setup.view(p0!, false).seats[1]?.roleId).toBeUndefined();
+
+    setup.removeNoteReminder(p0!, b!, guess.id);
+    setup.setNoteRole(p0!, b!, null);
+    expect(notes(p0!)[1]).toBeUndefined();
+    expect(code(() => setup.removeNoteReminder(p0!, b!, guess.id))).toBe('NOT_FOUND');
+
+    // A script without the character drops the guess; a leaving player takes their notes along.
+    setup.setNoteRole(p1!, a!, 't1');
+    setup.setNoteRole(p2!, b!, 'm1');
+    setup.loadScript(['t2', 'm1', 'd1']);
+    expect(notes(p1!)[0]).toBeUndefined();
+    setup.removeSeat(p1!);
+    expect(notes(p2!)).toEqual([undefined, undefined]);
+    expect(notes(p0!)[1]).toEqual({ reminders: [expect.objectContaining({ text: 'Claims T1' })] });
+
+    setup.resetForNewGame();
+    expect(notes(p0!)).toEqual([undefined, undefined]);
+  });
 });
