@@ -170,6 +170,7 @@ describe('SeatEditor', () => {
       removeReminder: vi.fn(ok),
       setGhostVote: vi.fn(ok),
       restoreGhostVotes: vi.fn(ok),
+      setPendingDeath: vi.fn(ok),
     };
     const assignRole = vi.fn(ok);
     const onResult = vi.fn();
@@ -224,6 +225,32 @@ describe('SeatEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove reminder Beta global' }));
     await waitFor(() => expect(grimoire.removeReminder).toHaveBeenCalledWith('s1', 'r1'));
+  });
+
+  it('marks a death at dawn at night only', async () => {
+    const { grimoire } = renderEditor();
+    expect(screen.queryByRole('checkbox', { name: 'Dies at dawn' })).toBeNull();
+    cleanup();
+    const ok = () => Promise.resolve({ ok: true as const });
+    const state = makeState({}, { phase: 'night', nightNumber: 1 });
+    state.setup.seats[0]!.diesAtDawn = true;
+    render(
+      <SeatEditor
+        state={state}
+        seatId="s1"
+        actions={{ grimoire, assignRole: vi.fn(ok) }}
+        onResult={vi.fn()}
+      />,
+    );
+    const toggle = screen.getByRole('checkbox', { name: 'Dies at dawn' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(grimoire.setPendingDeath).toHaveBeenCalledWith('s1', false));
+
+    cleanup();
+    render(<TownSquare state={state} selfId="st" onSelectSeat={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Alice, ALPHA, dies at dawn, drunk' })).toBeTruthy();
+    expect(within(screen.getByTestId('token-s1')).getByTestId('dies-at-dawn')).toBeTruthy();
   });
 });
 

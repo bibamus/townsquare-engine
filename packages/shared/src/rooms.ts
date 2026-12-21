@@ -110,6 +110,8 @@ export interface SeatView {
   drunk?: boolean;
   /** Storyteller only. */
   poisoned?: boolean;
+  /** Storyteller only: killed tonight; everyone sees the death when the day begins. */
+  diesAtDawn?: boolean;
   /** The viewer's own notes about this seat (players only; nobody else sees them). */
   note?: SeatNote;
 }

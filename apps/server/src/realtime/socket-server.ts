@@ -22,6 +22,7 @@ import {
   setBagPayloadSchema,
   setGhostVotePayloadSchema,
   setHandPayloadSchema,
+  setPendingDeathPayloadSchema,
   setSpeakHandPayloadSchema,
   setMultiplierPayloadSchema,
   setNoteRolePayloadSchema,
@@ -386,6 +387,12 @@ export function attachSocketServer(
       playerAction(ack, (game, actor) => {
         const { playerId: target, raised } = parsePayload(setSpeakHandPayloadSchema, payload);
         game.setSpeakHand(actor, target, raised);
+      });
+    });
+    socket.on('grimoire:setPendingDeath', (payload, ack) => {
+      gameAction(ack, (game) => {
+        const { seatId, pending } = parsePayload(setPendingDeathPayloadSchema, payload);
+        game.setPendingDeath(seatId, pending);
       });
     });
     socket.on('speak:clear', (ack) => {

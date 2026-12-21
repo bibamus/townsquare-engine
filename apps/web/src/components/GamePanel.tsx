@@ -26,6 +26,11 @@ export function GamePanel({ state, actions, onResult }: GamePanelProps) {
   const ghostVoteRoles = rolesWithSpecial(inPlay, 'ability', 'ghost-votes');
   const distributeRoles = rolesWithSpecial(inPlay, 'ability', 'distribute-roles');
   const running = game.phase === 'night' || game.phase === 'day';
+  const names = seatNames(state);
+  const dawnDeaths =
+    game.phase === 'night'
+      ? state.setup.seats.filter((s) => s.diesAtDawn).map((s) => names.get(s.id))
+      : [];
 
   return (
     <section className={panelClass} aria-label="Game" aria-busy={busy}>
@@ -54,6 +59,11 @@ export function GamePanel({ state, actions, onResult }: GamePanelProps) {
               ? `Start day ${game.nightNumber}`
               : `Start night ${game.dayNumber + 1}`}
           </Button>
+          {dawnDeaths.length > 0 && (
+            <p className="text-sm text-red-300" data-testid="dawn-deaths">
+              Dies at dawn: {dawnDeaths.join(', ')}
+            </p>
+          )}
           <div className="flex gap-2">
             <select
               className={`${inputClass} min-w-0 flex-1`}

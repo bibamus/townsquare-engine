@@ -81,6 +81,33 @@ describe('private information', () => {
     }
   });
 
+  it('keeps night deaths secret until dawn', async () => {
+    const { table } = await startedGame();
+    const { st } = table;
+    const bob = table.seat('Bob');
+    let state = await st.ok('grimoire:setPendingDeath', { seatId: bob, pending: true });
+    expect(state.setup.seats.find((s) => s.id === bob)).toMatchObject({
+      alive: true,
+      diesAtDawn: true,
+    });
+    await st.ok('info:send', { playerIds: [table.player('Alice').playerId], kind: 'grimoire' });
+    await table.sync();
+    // The invariants check that no player sees the mark, not even in the shown grimoire.
+    for (const player of table.players) {
+      expect(player.state.setup.seats.find((s) => s.id === bob)?.alive).toBe(true);
+    }
+
+    state = await table.advance();
+    expect(state.setup.seats.find((s) => s.id === bob)?.alive).toBe(false);
+    await table.everyone((s) => s.setup.seats.find((x) => x.id === bob)?.alive === false);
+    expect(await st.fails('grimoire:setPendingDeath', { seatId: bob, pending: true })).toBe(
+      'INVALID_PHASE',
+    );
+    expect(
+      await table.player('Alice').fails('grimoire:setPendingDeath', { seatId: bob, pending: true }),
+    ).toBe('FORBIDDEN');
+  });
+
   it('delivers info messages and grimoire snapshots only to their recipients', async () => {
     const { table, roles } = await startedGame();
     const { st } = table;

@@ -114,6 +114,13 @@ const day = (overrides: Partial<RoomState['game']> = {}) =>
   });
 
 describe('GamePanel', () => {
+  it('lists who dies at dawn during the night', () => {
+    const state = makeState({ phase: 'night', nightNumber: 1 });
+    state.setup.seats[1]!.diesAtDawn = true;
+    const props = { actions: { game: gameActions(), restoreGhostVotes: vi.fn(ok) } };
+    render(<GamePanel state={state} {...props} onResult={vi.fn()} />);
+    expect(screen.getByTestId('dawn-deaths').textContent).toBe('Dies at dawn: Bob');
+  });
   it('starts, advances and ends the game', async () => {
     const actions = gameActions();
     const restoreGhostVotes = vi.fn(ok);

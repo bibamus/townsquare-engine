@@ -112,6 +112,7 @@ export class GameFlow {
   /** Night → day → next night. */
   advance(): void {
     if (this.phase === 'night') {
+      this.setup.applyDawnDeaths();
       this.phase = 'day';
       this.dayNumber = this.nightNumber;
     } else if (this.phase === 'day') {
@@ -130,6 +131,7 @@ export class GameFlow {
     }
     this.stopTimer();
     this.speakQueue = [];
+    this.setup.clearDawnDeaths();
     this.phase = 'ended';
     this.winner = winner;
     this.options.onPhaseChange?.(this.phase);
@@ -209,7 +211,12 @@ export class GameFlow {
     const grimoire =
       payload.kind === 'grimoire'
         ? {
-            seats: this.setup.view('', true).seats,
+            // Tonight's deaths stay secret until dawn, even in a shown grimoire.
+            seats: this.setup.view('', true).seats.map((seat) => {
+              const shown = { ...seat };
+              delete shown.diesAtDawn;
+              return shown;
+            }),
             tokenIds: [...this.setup.tokensInPlay],
           }
         : undefined;
@@ -449,6 +456,14 @@ export class GameFlow {
 
   private votesNeeded(): number {
     return votesToBlock(this.threshold(), this.block);
+  }
+
+  /** Mark a seat to die when the day begins; until then only the storyteller knows. */
+  setPendingDeath(seatId: string, pending: boolean): void {
+    if (this.phase !== 'night') {
+      throw new AppError('INVALID_PHASE', 'Deaths at dawn are marked at night');
+    }
+    this.setup.setDiesAtDawn(seatId, pending);
   }
 
   // -------------------------------------------------------------------------

@@ -61,6 +61,10 @@ export const removeReminderPayloadSchema = z.object({
 export const setGhostVotePayloadSchema = z.object({ seatId: seatIdSchema, used: z.boolean() });
 
 // Player notes (same shapes as the grimoire's reminder payloads).
+export const setPendingDeathPayloadSchema = z.object({
+  seatId: seatIdSchema,
+  pending: z.boolean(),
+});
 export const setNoteRolePayloadSchema = z.object({
   seatId: seatIdSchema,
   /** `null` clears the guess. */
@@ -178,6 +182,7 @@ export type SetAlignmentPayload = z.infer<typeof setAlignmentPayloadSchema>;
 export type AddReminderPayload = z.infer<typeof addReminderPayloadSchema>;
 export type RemoveReminderPayload = z.infer<typeof removeReminderPayloadSchema>;
 export type SetNoteRolePayload = z.infer<typeof setNoteRolePayloadSchema>;
+export type SetPendingDeathPayload = z.infer<typeof setPendingDeathPayloadSchema>;
 
 export type LoadScriptPayload = z.infer<typeof loadScriptPayloadSchema>;
 export type LoadEditionPayload = z.infer<typeof loadEditionPayloadSchema>;
@@ -265,6 +270,8 @@ export interface ClientToServerEvents {
   'grimoire:setGhostVote': (payload: SetGhostVotePayload, ack: Ack) => void;
   /** Return every spent ghost vote (`ability`/`ghost-votes`). */
   'grimoire:restoreGhostVotes': (ack: Ack) => void;
+  /** At night: mark a living seat to die when the day begins; nobody else sees it until then. */
+  'grimoire:setPendingDeath': (payload: SetPendingDeathPayload, ack: Ack) => void;
 
   // Notes — players only; private to the player who writes them.
   /** The character the player suspects on a seat (`null` clears it). */

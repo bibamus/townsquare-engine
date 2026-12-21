@@ -43,6 +43,8 @@ players and the storyteller.
       long press instead of the seat editor only
 - [ ] Drag and drop to reorder seats and place reminder tokens
 - [ ] Keyboard shortcuts for frequent actions (next phase, open vote, mute all)
+- [x] Hidden night deaths: at night the storyteller marks seats as _Dies at dawn_; only the
+      storyteller sees the mark, and the deaths happen for everyone when the day begins
 
 ### Players
 

@@ -107,6 +107,8 @@ export interface GrimoireActions {
   removeReminder: (seatId: string, reminderId: string) => Promise<AckResponse>;
   setGhostVote: (seatId: string, used: boolean) => Promise<AckResponse>;
   restoreGhostVotes: () => Promise<AckResponse>;
+  /** At night: the seat dies when the day begins. */
+  setPendingDeath: (seatId: string, pending: boolean) => Promise<AckResponse>;
 }
 
 /** A player's private notes about seats. */
@@ -256,6 +258,7 @@ export function useRoomConnection(
         emit('grimoire:removeReminder', { seatId, reminderId }),
       setGhostVote: (seatId, used) => emit('grimoire:setGhostVote', { seatId, used }),
       restoreGhostVotes: () => emit('grimoire:restoreGhostVotes'),
+      setPendingDeath: (seatId, pending) => emit('grimoire:setPendingDeath', { seatId, pending }),
     }),
     [emit],
   );

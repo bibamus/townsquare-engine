@@ -23,6 +23,9 @@ export function playerViewViolations(state: RoomState, playerId: string): string
 
   if (state.setup.storyteller !== undefined) fail('storyteller setup view sent to a player');
 
+  for (const seat of state.setup.seats) {
+    if ('diesAtDawn' in seat) fail(`pending death of seat ${seat.id} leaked`);
+  }
   for (const seat of ended ? [] : state.setup.seats) {
     // At the end of the game everyone sees the full grimoire.
     const own = seat.playerId === playerId;
@@ -40,6 +43,9 @@ export function playerViewViolations(state: RoomState, playerId: string): string
 
   for (const message of state.game.info) {
     if (message.playerId !== playerId) fail(`info message ${message.id} for someone else leaked`);
+    if (message.grimoire?.seats.some((s) => 'diesAtDawn' in s)) {
+      fail(`pending death in grimoire snapshot ${message.id} leaked`);
+    }
   }
 
   for (const nomination of state.game.nominations) {

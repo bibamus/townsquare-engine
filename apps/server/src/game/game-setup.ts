@@ -47,6 +47,8 @@ export interface Seat {
   alignment: Alignment | undefined;
   drunk: boolean;
   poisoned: boolean;
+  /** Killed at night; the death becomes public when the day begins. */
+  diesAtDawn: boolean;
   reminders: ReminderToken[];
 }
 
@@ -59,6 +61,7 @@ const newSeat = (playerId: string): Seat => ({
   alignment: undefined,
   drunk: false,
   poisoned: false,
+  diesAtDawn: false,
   reminders: [],
 });
 
@@ -363,7 +366,25 @@ export class GameSetup {
   setAlive(seatId: string, alive: boolean): void {
     const seat = this.getSeat(seatId);
     seat.alive = alive;
+    seat.diesAtDawn = false;
     if (alive) seat.ghostVoteUsed = false;
+  }
+
+  setDiesAtDawn(seatId: string, pending: boolean): void {
+    const seat = this.getSeat(seatId);
+    if (pending && !seat.alive) throw new AppError('NOT_ALLOWED', 'This player is already dead');
+    seat.diesAtDawn = pending;
+  }
+
+  /** Kills every seat marked to die at dawn. */
+  applyDawnDeaths(): void {
+    for (const seat of this.seats) {
+      if (seat.diesAtDawn) this.setAlive(seat.id, false);
+    }
+  }
+
+  clearDawnDeaths(): void {
+    for (const seat of this.seats) seat.diesAtDawn = false;
   }
 
   setGhostVote(seatId: string, used: boolean): void {
@@ -383,6 +404,7 @@ export class GameSetup {
         alignment: undefined,
         drunk: false,
         poisoned: false,
+        diesAtDawn: false,
         reminders: [],
       });
     }
@@ -621,6 +643,7 @@ export class GameSetup {
       view.reminders = seat.reminders.map((r) => ({ ...r }));
       view.drunk = seat.drunk;
       view.poisoned = seat.poisoned;
+      if (seat.diesAtDawn) view.diesAtDawn = true;
     } else {
       view.reminders = seat.reminders.filter((r) => {
         const role = r.roleId === null ? undefined : this.findRole(r.roleId);

@@ -127,6 +127,47 @@ describe('GameFlow', () => {
       expect(view.winner).toBeUndefined();
       expect(setup.view('st', true).seats[0]).toMatchObject({ alive: true, roleId: 't1' });
     });
+
+    it('keeps night deaths secret until dawn', () => {
+      const { game, setup, seatIds } = create();
+      expect(code(() => game.setPendingDeath(seatIds[0]!, true))).toBe('INVALID_PHASE');
+      game.start();
+      game.setPendingDeath(seatIds[0]!, true);
+      game.setPendingDeath(seatIds[1]!, true);
+      game.setPendingDeath(seatIds[1]!, false);
+      expect(setup.view('st', true).seats.map((s) => s.diesAtDawn)).toEqual([
+        true,
+        undefined,
+        undefined,
+        undefined,
+      ]);
+      expect(setup.view('p1', false).seats[0]).not.toHaveProperty('diesAtDawn');
+      expect(setup.view('p1', false).seats[0]!.alive).toBe(true);
+
+      game.sendInfo({ playerIds: ['p1'], kind: 'grimoire' });
+      expect(game.view('p1', false).info[0]!.grimoire!.seats[0]).not.toHaveProperty('diesAtDawn');
+
+      game.advance();
+      expect(setup.view('p1', false).seats.map((s) => s.alive)).toEqual([false, true, true, true]);
+      expect(setup.view('st', true).seats[0]).not.toHaveProperty('diesAtDawn');
+      expect(code(() => game.setPendingDeath(seatIds[1]!, true))).toBe('INVALID_PHASE');
+
+      game.advance();
+      expect(code(() => game.setPendingDeath(seatIds[0]!, true))).toBe('NOT_ALLOWED');
+      // Killing or reviving directly, or ending the game, drops the mark.
+      game.setPendingDeath(seatIds[1]!, true);
+      setup.setAlive(seatIds[1]!, false);
+      setup.setAlive(seatIds[1]!, true);
+      game.setPendingDeath(seatIds[2]!, true);
+      game.end(null);
+      expect(setup.view('p1', false, { reveal: true }).seats.map((s) => s.alive)).toEqual([
+        false,
+        true,
+        true,
+        true,
+      ]);
+      expect(setup.view('st', true).seats.some((s) => s.diesAtDawn)).toBe(false);
+    });
   });
 
   describe('private information', () => {

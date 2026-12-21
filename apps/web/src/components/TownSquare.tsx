@@ -9,7 +9,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 import { clockSeat, openNomination, phaseLabel, winnerLabel } from '../lib/game.js';
 import { safeImageUrl } from '../lib/url.js';
-import { Hand, MicOff, PhoneCall } from 'lucide-react';
+import { Hand, MicOff, PhoneCall, Skull } from 'lucide-react';
 import { Token } from './Token.js';
 import { VoteOverlay } from './VoteOverlay.js';
 
@@ -358,6 +358,7 @@ function Seat({
       `${seat.note.reminders.length} ${seat.note.reminders.length === 1 ? 'note' : 'notes'}`,
     revealedRole && role && `thought to be ${role.name}`,
     seat.alive ? undefined : 'dead',
+    seat.diesAtDawn && 'dies at dawn',
     !seat.alive && !seat.ghostVoteUsed && 'ghost vote',
     seat.drunk && 'drunk',
     seat.poisoned && 'poisoned',
@@ -398,6 +399,16 @@ function Seat({
       {!seat.alive && (
         <span className="absolute -right-1 -top-1 rounded-full bg-slate-950 px-1 text-xs text-slate-300">
           †
+        </span>
+      )}
+      {seat.diesAtDawn && (
+        <span
+          className="absolute -right-1 -top-1 rounded-full border border-dashed border-red-300 bg-slate-950 p-0.5 text-red-300"
+          title="Dies at dawn"
+          data-testid="dies-at-dawn"
+          aria-hidden
+        >
+          <Skull size={14} />
         </span>
       )}
       {(seat.drunk || seat.poisoned) && (

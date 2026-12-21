@@ -88,6 +88,7 @@ export function SeatEditor({ state, seatId, actions, onResult }: SeatEditorProps
           <p className="text-sm text-slate-400">
             {role ? role.name : 'No character'}
             {!seat.alive && ' · dead'}
+            {seat.diesAtDawn && ' · dies at dawn'}
           </p>
         </div>
       </header>
@@ -163,6 +164,20 @@ export function SeatEditor({ state, seatId, actions, onResult }: SeatEditorProps
             {status === 'drunk' ? 'Drunk' : 'Poisoned'}
           </label>
         ))}
+        {state.game.phase === 'night' && seat.alive && (
+          <label
+            className="flex items-center gap-2"
+            title="Only you see this; the player dies when the day begins"
+          >
+            <input
+              type="checkbox"
+              checked={seat.diesAtDawn ?? false}
+              disabled={busy}
+              onChange={(e) => void run(() => grimoire.setPendingDeath(seat.id, e.target.checked))}
+            />
+            Dies at dawn
+          </label>
+        )}
         {!seat.alive && (
           <label className="flex items-center gap-2">
             <input
